@@ -1,5 +1,4 @@
 name: Slipstream Update with Toggle
-
 on:
   workflow_dispatch:
     inputs:
@@ -12,9 +11,13 @@ on:
         required: false
         default: ''
       wim_index:
-        description: WIM Edition Index to keep (1 = Enterprise LTSC, 2 = IoT on dual-index ISO, 0 = Keep All; native IoT ISO SHA automatically keeps index 2)
+        description: WIM index mode (trim_iot = keep Index 2 IoT only, skip_trim = keep all indexes)
+        type: choice
         required: true
-        default: '1'
+        default: 'trim_iot'
+        options:
+          - 'trim_iot'
+          - 'skip_trim'
       convert_to_iot:
         description: Convert Enterprise LTSC to IoT Enterprise LTSC (auto-skipped for native IoT ISO)
         type: choice
@@ -41,7 +44,7 @@ on:
       output_name:
         description: Output ISO filename (without .iso)
         required: true
-        default: iot_Updated
+        default: Iot_updated
 
 jobs:
   build-iso:
@@ -237,12 +240,15 @@ jobs:
             throw "sources\install.wim not found. This workflow requires an ISO containing install.wim."
           }
 
-          if ($env:ACTUAL_ISO_SHA256 -eq $nativeIotSha) {
+          $wimMode = "${{ github.event.inputs.wim_index }}".Trim()
+          if ($wimMode -eq "trim_iot" -or $env:ACTUAL_ISO_SHA256 -eq $nativeIotSha) {
             $keepIndex = "2"
-            Write-Host "Native IoT ISO SHA-256 matched; automatically keeping image index 2."
+            Write-Host "Trimming WIM to Index 2 (IoT Enterprise LTSC)."
+          } elseif ($wimMode -eq "skip_trim") {
+            $keepIndex = "0"
+            Write-Host "Skipping WIM index trim (keeping all indexes)."
           } else {
-            $keepIndex = "${{ github.event.inputs.wim_index }}".Trim()
-            Write-Host "Using requested WIM index: $keepIndex"
+            $keepIndex = $wimMode
           }
 
           if ($keepIndex -ne "0") {
@@ -321,7 +327,7 @@ jobs:
           $cmdScript = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter "*telemetry*.cmd" -Recurse | Select-Object -First 1
 
           if (-not $cmdScript) {
-            throw "Debloat CMD script (*telemetry*.cmd) not found in repository."
+            throw "Debloat script (*telemetry*.cmd) not found in repository."
           }
 
           Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE -ErrorAction SilentlyContinue
@@ -333,10 +339,10 @@ jobs:
             throw "Debloat script failed with exit code $LASTEXITCODE."
           }
 
-          $unattendXml = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter "autounattend.xml" -Recurse | Select-Object -First 1
-          if ($unattendXml) {
+          $autounattend = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter "autounattend.xml" -Recurse | Select-Object -First 1
+          if ($autounattend) {
             Write-Host "Copying autounattend.xml to ISO root..."
-            Copy-Item -Path $unattendXml.FullName -Destination "D:\work\iso\autounattend.xml" -Force
+            Copy-Item -Path $autounattend.FullName -Destination "D:\work\iso\autounattend.xml" -Force
           }
 
       - name: Compress WIM and build ISO
