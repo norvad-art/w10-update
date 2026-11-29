@@ -1,4 +1,4 @@
-name: Slipstream Update Toggle
+name: Slipstream Windows 10 ISO with W10UI
 
 on:
   workflow_dispatch:
@@ -24,7 +24,7 @@ on:
           - 'true'
           - 'false'
       run_debloat:
-        description: Run telemetry/component removal script and copy autounattend.xml if present (false = slipstream updates only)
+        description: Run telemetry/component removal script (false = slipstream updates only)
         type: choice
         required: true
         default: 'true'
@@ -41,7 +41,7 @@ on:
       output_name:
         description: Output ISO filename (without .iso)
         required: true
-        default: LTSC_Updated
+        default: iot_Updated
 
 jobs:
   build-iso:
@@ -63,7 +63,8 @@ jobs:
             "D:\work\mount",
             "D:\work\mountre",
             "D:\work\out",
-            "D:\work\W10UI"
+            "D:\work\W10UI",
+            "D:\work"
           )
 
           foreach ($dir in $workDirs) {
@@ -99,6 +100,7 @@ jobs:
           Write-Host "Using W10UI folder: $w10uiDir"
           Write-Host "Using W10UI configuration: $iniPath"
           Write-Host "W10UI.ini will be used as checked into the repository; this workflow does not modify it."
+
 
       - name: Download and verify base ISO to D
         shell: pwsh
@@ -171,6 +173,7 @@ jobs:
             Write-Host "SHA-256 verified against expected input."
           }
 
+
       - name: Download Windows Update packages to D
         shell: pwsh
         run: |
@@ -207,7 +210,7 @@ jobs:
 
           Get-ChildItem $updatesDir
 
-      - name: Extract ISO and prepare image
+      - name: Extract ISO to C and prepare image
         shell: pwsh
         run: |
           $isoPath = "D:\work\base.iso"
@@ -315,18 +318,14 @@ jobs:
         shell: pwsh
         run: |
           $wimPath = "D:\work\iso\sources\install.wim"
-
-          # Exclude workspace and D:\work from Windows Defender so ToolkitHelper.exe isn't quarantined
-          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE -ErrorAction SilentlyContinue
-          Add-MpPreference -ExclusionPath "D:\work" -ErrorAction SilentlyContinue
-
-          # Locate the telemetry/debloat .cmd script automatically in repo root or scripts/
-          $cmdScript = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter "*telemetry*.cmd" -Recurse |
-            Select-Object -First 1
+          $cmdScript = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter "*telemetry*.cmd" -Recurse | Select-Object -First 1
 
           if (-not $cmdScript) {
-            throw "Could not find *telemetry*.cmd in the repository."
+            throw "Debloat CMD script (*telemetry*.cmd) not found in repository."
           }
+
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionPath "D:\work" -ErrorAction SilentlyContinue
 
           Write-Host "Running $($cmdScript.FullName) against $wimPath..."
           cmd.exe /c "`"$($cmdScript.FullName)`" `"$wimPath`""
@@ -334,15 +333,10 @@ jobs:
             throw "Debloat script failed with exit code $LASTEXITCODE."
           }
 
-          # Copy autounattend.xml into ISO root if present in the repository
-          $unattendFile = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter "autounattend.xml" -Recurse |
-            Select-Object -First 1
-
-          if ($unattendFile) {
-            Write-Host "Copying $($unattendFile.FullName) to D:\work\iso\autounattend.xml..."
-            Copy-Item -Path $unattendFile.FullName -Destination "D:\work\iso\autounattend.xml" -Force
-          } else {
-            Write-Host "No autounattend.xml found in repository; skipping copy."
+          $unattendXml = Get-ChildItem -Path $env:GITHUB_WORKSPACE -Filter "autounattend.xml" -Recurse | Select-Object -First 1
+          if ($unattendXml) {
+            Write-Host "Copying autounattend.xml to ISO root..."
+            Copy-Item -Path $unattendXml.FullName -Destination "D:\work\iso\autounattend.xml" -Force
           }
 
       - name: Compress WIM and build ISO
@@ -377,6 +371,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path $outIso)) {
             throw "oscdimg.exe failed to create the ISO."
           }
+
 
       - name: Upload updated ISO to Buzzheavier
         shell: pwsh
