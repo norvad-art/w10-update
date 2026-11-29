@@ -214,11 +214,11 @@ jobs:
               if ($LASTEXITCODE -ne 0) { throw "DISM trim failed." }
               Move-Item -Path "D:\work\install_iot.wim" -Destination $installWim -Force
               $label = "Trim = TRUE (Index 2 IoT Only)"
-              $isoName = "Win10_IoT_LTSC_2021_x64.iso"
+              $isoName = "IoT_updated.iso"
             } else {
               Write-Host "Skipping index trim (keeping all editions in install.wim)..."
               $label = "Trim = FALSE (All Indexes)"
-              $isoName = "Win10_LTSC_2021_DualIndex_x64.iso"
+              $isoName = "notrim_updated.iso"
             }
 
             $sw = [System.Diagnostics.Stopwatch]::StartNew()
