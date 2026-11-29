@@ -1,4 +1,4 @@
-name: Slipstream Windows 10 ISO with W10UI
+name: Slipstream Update with Toggle
 
 on:
   workflow_dispatch:
