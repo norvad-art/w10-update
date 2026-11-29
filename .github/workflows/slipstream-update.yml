@@ -85,12 +85,6 @@ jobs:
             throw "oscdimg.exe not found in W10UI folder."
           }
 
-          foreach ($reqFile in @("disable_telemetry.cmd", "Elevate_as_TI.ps1", "autounattend.xml")) {
-            if (-not (Test-Path "D:\work\scripts\$reqFile")) {
-              throw "$reqFile not found in scripts folder."
-            }
-          }
-
           $iniPath = "D:\work\W10UI\W10UI.ini"
           $ini = Get-Content $iniPath
           $ini = $ini -replace '^Target\s*=.*', 'Target        =D:\work\iso'
