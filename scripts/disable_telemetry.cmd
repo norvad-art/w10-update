@@ -73,6 +73,63 @@ if %errorlevel% neq 0 (
 rem == Offline verification scan to check component store for file corruption ==
 dism /English /scratchdir:temp /Image:mount /Cleanup-Image /ScanHealth
 
+rem == Strip deep Windows components via MSMG ToolkitHelper ==
+set "TH=%~dp0ToolkitHelper.exe"
+if exist "%TH%" (
+    "%TH%" "%CD%\mount" Asimov
+    "%TH%" "%CD%\mount" CEIP_SQM
+    "%TH%" "%CD%\mount" ErrorReporting
+    "%TH%" "%CD%\mount" InsiderHub
+    "%TH%" "%CD%\mount" KernelDebugging
+    "%TH%" "%CD%\mount" ReliabilityAnalysis
+    "%TH%" "%CD%\mount" Troubleshooting
+    "%TH%" "%CD%\mount" AssignedAccess
+    "%TH%" "%CD%\mount" AzureAD
+    "%TH%" "%CD%\mount" BranchCacheClient
+    "%TH%" "%CD%\mount" CloudID
+    "%TH%" "%CD%\mount" DeviceLockdown
+    "%TH%" "%CD%\mount" EnterpriseDataProtection
+    "%TH%" "%CD%\mount" FileServerResourceManager
+    "%TH%" "%CD%\mount" FolderRedirection
+    "%TH%" "%CD%\mount" IIS
+    "%TH%" "%CD%\mount" LAPS
+    "%TH%" "%CD%\mount" MSMQ
+    "%TH%" "%CD%\mount" MultiPointConnector
+    "%TH%" "%CD%\mount" RightsManagement
+    "%TH%" "%CD%\mount" SharedPC
+    "%TH%" "%CD%\mount" WorkFoldersClient
+    "%TH%" "%CD%\mount" BingSearch
+    "%TH%" "%CD%\mount" CallingShellApp
+    "%TH%" "%CD%\mount" Copilot
+    "%TH%" "%CD%\mount" EyeControl
+    "%TH%" "%CD%\mount" InternetExplorer
+    "%TH%" "%CD%\mount" MixedReality
+    "%TH%" "%CD%\mount" RetailDemoContent
+    "%TH%" "%CD%\mount" SkypeORTC
+    "%TH%" "%CD%\mount" SmartScreen
+    "%TH%" "%CD%\mount" TargetedContent32
+    "%TH%" "%CD%\mount" WalletService
+    "%TH%" "%CD%\mount" XboxApp
+    "%TH%" "%CD%\mount" XboxGameCallableUI
+    "%TH%" "%CD%\mount" ActiveXInstaller
+    "%TH%" "%CD%\mount" AllJoynRouter
+    "%TH%" "%CD%\mount" ClipboardUserService
+    "%TH%" "%CD%\mount" HomeGroup
+    "%TH%" "%CD%\mount" LocationService
+    "%TH%" "%CD%\mount" MapControl
+    "%TH%" "%CD%\mount" MessagingService
+    "%TH%" "%CD%\mount" NaturalAuthentication
+    "%TH%" "%CD%\mount" NTVDM
+    "%TH%" "%CD%\mount" RemoteAssistance
+    "%TH%" "%CD%\mount" RemoteRegistry
+    "%TH%" "%CD%\mount" RPCLocator
+    "%TH%" "%CD%\mount" SimpleTCPIP
+    "%TH%" "%CD%\mount" WindowsHelp
+    "%TH%" "%CD%\mount" WMPNetworkSharing
+) else (
+    echo [WARN] ToolkitHelper.exe not found at "%TH%", skipping component removal.
+)
+
 rem == Load SOFTWARE registry hive ==
 reg load HKLM\SOFTHIVE mount\Windows\System32\config\SOFTWARE
 
@@ -149,7 +206,7 @@ reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\Windows Feeds" /v "EnableFeeds
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\OneDrive" /v "DisableFileSyncNGSC" /t REG_DWORD /d "1" /f
 
 rem == Delete additional tasks ==
-reg delete "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\Microsoft\Windows\CloudExperienceHost\CreateObjectTask" /f
+rem reg delete "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\Microsoft\Windows\CloudExperienceHost\CreateObjectTask" /f 
 reg delete "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\Microsoft\Windows\FileHistory" /f
 reg delete "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\Microsoft\Windows\Management\Provisioning" /f
 reg delete "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\Microsoft\Windows\MemoryDiagnostic" /f
@@ -339,35 +396,6 @@ reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\TCPIP\v6Transition" /v "Teredo
 rem == Turn off Apps for Websites ==
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\System" /v "EnableAppUriHandlers" /t REG_DWORD /d "0" /f
 
-rem == Prevent SmartScreen SystemApp from deploying (CloudExperienceHost, Search, SecHealthUI & Client.CBS preserved) ==
-for %%i in (
-    Microsoft.Windows.AppRep.ChxApp
-    Microsoft.Windows.ContentDeliveryManager
-    Microsoft.BingSearch
-    Microsoft.Windows.CallingShellApp
-) do (
-    for /f "tokens=*" %%a in ('reg query "HKLM\SOFTHIVE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\InboxApplications" /f %%i /k ^| findstr /i "InboxApplications"') do (
-        if not errorlevel 1 (
-            reg delete "%%a" /f
-        )
-    )
-)
-
-rem == Block SmartScreen SystemApp from running via Software Restriction Policies (SRP) ==
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers" /v "authenticodeenabled" /t REG_DWORD /d "0" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers" /v "DefaultLevel" /t REG_DWORD /d "262144" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers" /v "TransparentEnabled" /t REG_DWORD /d "1" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers" /v "PolicyScope" /t REG_DWORD /d "0" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers" /v "ExecutableTypes" /t REG_MULTI_SZ /d "ADE\ADP\BAS\BAT\CHM\CMD\COM\CPL\CRT\EXE\HLP\HTA\INF\INS\ISP\LNK\MDB\MDE\MSC\MSI\MSP\MST\OCX\PCD\PIF\REG\SCR\SHS\URL\VB\WSC" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers\0\Paths\{838cd950-c381-4726-b109-45257ba7f8e3}" /v "Description" /t REG_SZ /d "" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers\0\Paths\{838cd950-c381-4726-b109-45257ba7f8e3}" /v "SaferFlags" /t REG_DWORD /d "0" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers\0\Paths\{838cd950-c381-4726-b109-45257ba7f8e3}" /v "ItemData" /t REG_SZ /d "C:\Windows\SystemApps\Microsoft.Windows.AppRep.ChxApp_cw5n1h2txyewy" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers\262144\Paths\{191cd7fa-f240-4a17-8986-94d480a6c8ca}" /v "Description" /t REG_SZ /d "" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers\262144\Paths\{191cd7fa-f240-4a17-8986-94d480a6c8ca}" /v "SaferFlags" /t REG_DWORD /d "0" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers\262144\Paths\{191cd7fa-f240-4a17-8986-94d480a6c8ca}" /v "ItemData" /t REG_EXPAND_SZ /d "%%SystemRoot%%" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers\262144\Paths\{d2c34ab2-529a-46b2-b293-fc853fce72ea}" /v "Description" /t REG_SZ /d "" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers\262144\Paths\{d2c34ab2-529a-46b2-b293-fc853fce72ea}" /v "SaferFlags" /t REG_DWORD /d "0" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\safer\codeidentifiers\262144\Paths\{d2c34ab2-529a-46b2-b293-fc853fce72ea}" /v "ItemData" /t REG_EXPAND_SZ /d "%%ProgramFiles%%" /f
 
 rem == Hide Microsoft Edge from Apps & Features (keep Microsoft Edge Update entry) ==
 reg delete "HKLM\SOFTHIVE\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Microsoft Edge" /f
@@ -378,7 +406,6 @@ reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\GameDVR" /v "AppCaptureEnabled
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\GameDVR" /v "AllowGameBar" /t REG_DWORD /d "0" /f
 
 rem == Hide Hibernate option, Disable A/B test,  disable tamper protection, disable cloud font download ==
-reg add "HKLM\SOFTHIVE\Microsoft\Windows\CurrentVersion\Explorer\FlyoutMenuSettings" /v "ShowHibernateOption" /t REG_DWORD /d "0" /f
 reg add "HKLM\SOFTHIVE\Microsoft\Windows Defender\Features" /v "TamperProtection" /t REG_DWORD /d "0" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\PreviewBuilds" /v "AllowExperimentation" /t REG_DWORD /d "0" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\System" /v "EnableFontProviders" /t REG_DWORD /d "0" /f
@@ -413,7 +440,6 @@ rem == Delete telemetry & unneeded services ==
 rem == (Preserving DusmSvc, WSearch, edgeupdate/edgeupdatem, Windows Update services & Core Defender services) ==
 rem == connected devices platform / nearby sharing ==
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\CDPSvc" /f
-reg delete "HKLM\SYSHIVE\ControlSet001\Services\CDPUserSvc" /f
 rem == error reporting ==
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\wercplsupport" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\WerSvc" /f
@@ -430,12 +456,6 @@ reg delete "HKLM\SYSHIVE\ControlSet001\Services\dmwappushservice" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\pla" /f
 rem == publishing machine name ==
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\PNRPAutoReg" /f
-rem == recording ==
-reg delete "HKLM\SYSHIVE\ControlSet001\Services\BcastDVRUserService" /f
-rem == access to user data such as calendars, contact information, messages and other content ==
-reg delete "HKLM\SYSHIVE\ControlSet001\Services\OneSyncSvc" /f
-reg delete "HKLM\SYSHIVE\ControlSet001\Services\UnistoreSvc" /f
-reg delete "HKLM\SYSHIVE\ControlSet001\Services\UserDataSvc" /f
 rem == windows defender enterprise cloud EDR only (core Defender AV preserved) ==
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\Sense" /f
 rem == windows diagnostics ==
@@ -454,15 +474,21 @@ reg delete "HKLM\SYSHIVE\ControlSet001\Services\XboxGipSvc" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\XboxNetApiSvc" /f
 
 rem == Extras ==
-reg delete "HKLM\SYSHIVE\ControlSet001\Services\AarSvc" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\AJRouter" /f
-reg delete "HKLM\SYSHIVE\ControlSet001\Services\MessagingService" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\RemoteRegistry" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\SEMgrSvc" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\TroubleshootingSvc" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\WMPNetworkSvc" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\RpcLocator" /f
 
+rem == Disable services ==
+reg add "HKLM\SYSHIVE\ControlSet001\Services\AarSvc" /v "Start" /t REG_DWORD /d "4" /f
+reg add "HKLM\SYSHIVE\ControlSet001\Services\BcastDVRUserService" /v "Start" /t REG_DWORD /d "4" /f
+reg add "HKLM\SYSHIVE\ControlSet001\Services\CDPUserSvc" /v "Start" /t REG_DWORD /d "4" /f
+reg add "HKLM\SYSHIVE\ControlSet001\Services\MessagingService" /v "Start" /t REG_DWORD /d "4" /f
+reg add "HKLM\SYSHIVE\ControlSet001\Services\OneSyncSvc" /v "Start" /t REG_DWORD /d "4" /f
+reg add "HKLM\SYSHIVE\ControlSet001\Services\UnistoreSvc" /v "Start" /t REG_DWORD /d "4" /f
+reg add "HKLM\SYSHIVE\ControlSet001\Services\UserDataSvc" /v "Start" /t REG_DWORD /d "4" /f
 
 rem == Delete autologger telemetry ==
 reg delete "HKLM\SYSHIVE\ControlSet001\Control\WMI\Autologger\AITEventLog" /f
@@ -509,10 +535,9 @@ reg add "HKLM\NTUSER\SOFTWARE\Policies\Microsoft\Control Panel\International" /v
 reg add "HKLM\NTUSER\SOFTWARE\Policies\Microsoft\Clipboard" /v "EnableClipboardHistory" /t REG_DWORD /d "0" /f
 reg add "HKLM\NTUSER\SOFTWARE\Policies\Microsoft\Clipboard" /v "EnableCloudClipboard" /t REG_DWORD /d "0" /f
 
-rem == Disable Meet Now, recent jump lists shows all System Tray icons, disable lockscreen connection ==
+rem == Disable Meet Now, recent jump lists & disable lockscreen connection ==
 reg add "HKLM\NTUSER\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer" /v "HideSCAMeetNow" /t REG_DWORD /d "1" /f
 reg add "HKLM\NTUSER\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Advanced" /v "Start_TrackDocs" /t REG_DWORD /d "0" /f
-reg add "HKLM\NTUSER\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer" /v "EnableAutoTray" /t REG_DWORD /d "0" /f
 reg add "HKLM\NTUSER\SOFTWARE\Microsoft\Windows\CurrentVersion\ContentDeliveryManager" /v "RotatingLockScreenEnabled" /t REG_DWORD /d "0" /f
 reg add "HKLM\NTUSER\SOFTWARE\Microsoft\Windows\CurrentVersion\ContentDeliveryManager" /v "RotatingLockScreenOverlayEnabled" /t REG_DWORD /d "0" /f
 reg add "HKLM\NTUSER\SOFTWARE\Microsoft\Windows\CurrentVersion\ContentDeliveryManager" /v "SubscribedContent-338387Enabled" /t REG_DWORD /d "0" /f
