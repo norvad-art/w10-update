@@ -1,0 +1,91 @@
+; WMP Network Sharing Service (4)
+Microsoft-Windows-WMPNetworkSharingService-Opt-Package
+Microsoft-Windows-WMPNetworkSharingService-Opt-WOW64-Package
+Microsoft-Windows-WMPNetworkSharingService-Package
+Microsoft-Windows-WMPNetworkSharingService-WOW64-Package
+
+; Simple TCP/IP Services (2)
+Microsoft-Windows-SimpleTCP-Opt-Package
+Microsoft-Windows-SimpleTCP-Package
+
+; Assigned Access (6)
+Microsoft-Windows-Client-AssignedAccess-base-Package
+Microsoft-Windows-Client-AssignedAccess-Package
+Microsoft-Windows-Client-AssignedAccess-pcshell-Package
+Microsoft-Windows-Client-AssignedAccess-shell-Package
+Microsoft-Windows-Client-AssignedAccess-WOW64-Package
+Microsoft-Windows-Embedded-AssignedAccessCsp-Package
+
+; MultiPoint Connector (4)
+Microsoft-Windows-MultiPoint-Connector-Package
+MultiPoint-Connector-Opt-Package
+MultiPoint-Help-Package
+MultiPoint-Tools-Opt-Package
+
+; Remote Assistance (1)
+Microsoft-Windows-RemoteAssistance-Package-Client
+
+; Work Folders Client (2)
+Microsoft-Windows-EnterpriseClientSync-Host-Opt-Package
+Microsoft-Windows-EnterpriseClientSync-Host-Package
+
+; Device Lockdown / Embedded Experience (15)
+Microsoft-IoTUAP-ShellExt-Tools-Package
+Microsoft-Windows-Client-EmbeddedExp-Package
+Microsoft-Windows-Client-EmbeddedExp-WOW64-Package
+Microsoft-Windows-Client-ShellLauncher-Package
+Microsoft-Windows-Embedded-BootExp-Package
+Microsoft-Windows-Embedded-EmbeddedLogon-Package
+Microsoft-Windows-Embedded-KeyboardFilter-Package
+Microsoft-Windows-Embedded-KeyboardFilter-WOW64-Package
+Microsoft-Windows-Embedded-ShellLauncher-Package
+Microsoft-Windows-Embedded-UnifiedWriteFilter-base-Package
+Microsoft-Windows-Embedded-UnifiedWriteFilterCSP-base-Package
+Microsoft-Windows-Embedded-UnifiedWriteFilterCSP-onecore-Package
+Microsoft-Windows-Embedded-UnifiedWriteFilterCSP-Package
+Microsoft-Windows-Embedded-UnifiedWriteFilter-onecore-Package
+Microsoft-Windows-Embedded-UnifiedWriteFilter-Package
+Microsoft-Windows-Embedded-UnifiedWriteFilter-WOW64-Package
+
+; Map Control (5)
+Microsoft-OneCore-Maps-Core-Package
+Microsoft-OneCore-Maps-Full-merged-Package
+Microsoft-OneCore-Maps-Full-Package
+Microsoft-OneCore-Maps-merged-Package
+Microsoft-OneCore-Maps-Package
+
+; Windows Mixed Reality (10 - DragDropCommon excluded for safety)
+Microsoft-Windows-Holographic-Desktop-Analog-Package
+Microsoft-Windows-Holographic-Desktop-Analog-WOW64-Package
+Microsoft-Windows-Holographic-Desktop-Merged-analog-Package
+Microsoft-Windows-Holographic-Desktop-Merged-onecoreuap-Package
+Microsoft-Windows-Holographic-Desktop-Merged-Package
+Microsoft-Windows-Holographic-Desktop-Merged-pcshell-Package
+Microsoft-Windows-Holographic-Desktop-Merged-WOW64-analog-Package
+Microsoft-Windows-Holographic-Desktop-Merged-WOW64-Package
+Microsoft-Windows-Holographic-Desktop-Merged-merged-Package
+Microsoft-Windows-Holographic-Desktop-Merged-WOW64-merged-Package
+
+; Xbox Client (3)
+Microsoft-OneCore-Gaming-Preview-GamesEnumeration-Package
+Microsoft-OneCore-Gaming-UI-Package
+Microsoft-OneCore-Networking-XboxLive-Package
+
+; Legacy Windows Mail/Contacts components
+Microsoft-Windows-Mail-Core-Package
+Microsoft-Windows-WindowsMail-Package
+
+; Legacy HomeGroup network provider stubs
+Microsoft-Windows-HomeGroup-Prov-Package
+
+; Legacy Windows Easy Transfer 
+Microsoft-Windows-MigWiz-Package
+
+; Windows Insider Program
+Microsoft-Windows-InsiderHub-Package
+Microsoft-OneCore-Flighting-Package
+
+; Legacy UWP EdgeHTML & DevTools
+Microsoft-Windows-Internet-Browser-Package
+Microsoft-Windows-MicrosoftEdgeDevToolsClient-Package
+

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
-	<!--https://schneegans.de/windows/unattend-generator/?LanguageMode=Interactive&PEMode=Default&WindowsEditionMode=Interactive&ProcessorArchitecture=amd64&ComputerNameMode=Random&TimeZoneMode=Implicit&UserAccountMode=InteractiveLocal&PasswordExpirationMode=Unlimited&LockoutMode=Default&HideFiles=None&ShowFileExtensions=true&LaunchToThisPC=true&TaskbarSearch=Hide&TaskbarIconsMode=Default&HideTaskViewButton=true&ShowAllTrayIcons=true&StartTilesMode=Default&StartPinsMode=Default&DisableWindowsUpdate=true&DisableSmartScreen=true&DisableFastStartup=true&EnableLongPaths=true&AllowPowerShellScripts=true&DisableLastAccess=true&PreventAutomaticReboot=true&HideEdgeFre=true&DisableEdgeStartupBoost=true&DisableAutomaticRestartSignOn=true&EffectsMode=Default&DesktopIconsMode=Default&StartFoldersMode=Default&CoreIsolationMode=Enabled&WifiMode=Interactive&ExpressSettings=DisableAll&LockKeysMode=Skip&StickyKeysMode=Default&ColorMode=Custom&SystemColorTheme=Dark&AppsColorTheme=Dark&AccentColor=%230078d4&WallpaperMode=Default&LockScreenMode=Default&SystemScript0=foreach%28+%24drive+in+%5BSystem.IO.DriveInfo%5D%3A%3AGetDrives%28%29+%29+%7B%0D%0A++++if%28+%24found+%3D+Join-Path+-Path+%24drive.RootDirectory+-ChildPath+%27sources%5Csxs%27+-Resolve+-ErrorAction+%27SilentlyContinue%27+%29+%7B%0D%0A++++++++Enable-WindowsOptionalFeature+-Online+-FeatureName+%27NetFx3%27+-Source+%24found+-NoRestart%3B%0D%0A++++++++return%3B%0D%0A++++%7D%0D%0A%7D%0D%0A%27Cannot+find+any+files+that+match+pattern.%27+%7C+Write-Warning%3B&SystemScriptType0=Ps1&SystemScript1=powercfg.exe+%2Fh+off&SystemScriptType1=Cmd&SystemScript2=Set-NetFirewallProfile+-DefaultInboundAction+%27Block%27+-DefaultOutboundAction+%27Allow%27+-Name+%27*%27%3B%0D%0A&SystemScriptType2=Ps1&AppLockerMode=Skip-->
+	<!--https://schneegans.de/windows/unattend-generator/?LanguageMode=Interactive&PEMode=Default&WindowsEditionMode=Interactive&ProcessorArchitecture=amd64&ComputerNameMode=Random&TimeZoneMode=Implicit&UserAccountMode=InteractiveLocal&PasswordExpirationMode=Unlimited&LockoutMode=Default&HideFiles=HiddenSystem&ShowFileExtensions=true&LaunchToThisPC=true&TaskbarSearch=Hide&TaskbarIconsMode=Default&HideTaskViewButton=true&ShowAllTrayIcons=true&StartTilesMode=Default&StartPinsMode=Default&DisableWindowsUpdate=true&DisableSmartScreen=true&DisableFastStartup=true&EnableLongPaths=true&AllowPowerShellScripts=true&DisableLastAccess=true&PreventAutomaticReboot=true&DisableAppSuggestions=true&HideEdgeFre=true&DisableEdgeStartupBoost=true&DisableAutomaticRestartSignOn=true&EffectsMode=Default&DesktopIconsMode=Default&StartFoldersMode=Default&CoreIsolationMode=Enabled&WifiMode=Interactive&ExpressSettings=DisableAll&LockKeysMode=Skip&StickyKeysMode=Default&ColorMode=Custom&SystemColorTheme=Dark&AppsColorTheme=Dark&AccentColor=%230078d4&WallpaperMode=Default&LockScreenMode=Default&SystemScript0=foreach%28+%24drive+in+%5BSystem.IO.DriveInfo%5D%3A%3AGetDrives%28%29+%29+%7B%0D%0A++++if%28+%24found+%3D+Join-Path+-Path+%24drive.RootDirectory+-ChildPath+%27sources%5Csxs%27+-Resolve+-ErrorAction+%27SilentlyContinue%27+%29+%7B%0D%0A++++++++Enable-WindowsOptionalFeature+-Online+-FeatureName+%27NetFx3%27+-Source+%24found+-NoRestart%3B%0D%0A++++++++return%3B%0D%0A++++%7D%0D%0A%7D%0D%0A%27Cannot+find+any+files+that+match+pattern.%27+%7C+Write-Warning%3B&SystemScriptType0=Ps1&SystemScript1=powercfg.exe+%2Fh+off&SystemScriptType1=Cmd&SystemScript2=Set-NetFirewallProfile+-DefaultInboundAction+%27Block%27+-DefaultOutboundAction+%27Allow%27+-Name+%27*%27%3B%0D%0A&SystemScriptType2=Ps1&SystemScript3=for+%25%25e+in+%28bmp+dib+gif+jfif+jpe+jpeg+jpg+jxr+png+tif+tiff+wdp%29+do+reg+add+%22HKLM%5CSOFTWARE%5CMicrosoft%5CWindows+Photo+Viewer%5CCapabilities%5CFileAssociations%22+%2Fv+%22.%25%25e%22+%2Ft+REG_SZ+%2Fd+%22PhotoViewer.FileAssoc.Tiff%22+%2Ff%0D%0A&SystemScriptType3=Cmd&SystemScript4=powershell+-NoProfile+-ExecutionPolicy+Bypass+-Command+%22Set-MpPreference+-DisableCpuThrottleOnIdleScans+%24false%22%0D%0A&SystemScriptType4=Cmd&FirstLogonScript0=%23+1.+Remove+locked+Inbox+SystemApps+safely+%28preserves+WebView%29%0D%0A%24apps+%3D+%40%28%0D%0A++++%27Microsoft.BingSearch%27%2C%0D%0A++++%27Microsoft.Copilot%27%2C%0D%0A++++%27Microsoft.ECApp%27%2C%0D%0A++++%27Microsoft.MicrosoftEdge%27%2C%0D%0A++++%27Microsoft.Windows.AppRep.ChxApp%27%2C%0D%0A++++%27Microsoft.Windows.AssignedAccessLockApp%27%2C%0D%0A++++%27Microsoft.Windows.CallingShellApp%27%2C%0D%0A++++%27Microsoft.Windows.ContentDeliveryManager%27%2C%0D%0A++++%27Microsoft.XboxGameCallableUI%27%0D%0A%29%0D%0A%0D%0Aforeach+%28%24app+in+%24apps%29+%7B%0D%0A++++Get-ChildItem+%22HKLM%3A%5CSOFTWARE%5CMicrosoft%5CWindows%5CCurrentVersion%5CAppx%5CAppxAllUserStore%5CInboxApplications%22+-ErrorAction+SilentlyContinue+%7C%0D%0A++++++++Where-Object+%7B+%24_.PSChildName+-like+%22*%24app*%22+%7D+%7C%0D%0A++++++++Remove-Item+-Force+-ErrorAction+SilentlyContinue%0D%0A%0D%0A++++Get-AppxProvisionedPackage+-Online+-ErrorAction+SilentlyContinue+%7C%0D%0A++++++++Where-Object+%7B+%24_.DisplayName+-like+%22*%24app*%22+%7D+%7C%0D%0A++++++++Remove-AppxProvisionedPackage+-Online+-ErrorAction+SilentlyContinue%0D%0A%0D%0A++++Get-AppxPackage+-AllUsers+%22*%24app*%22+-ErrorAction+SilentlyContinue+%7C%0D%0A++++++++Remove-AppxPackage+-AllUsers+-ErrorAction+SilentlyContinue%0D%0A%7D%0D%0A%0D%0A%23+2.+Delete+the+7+per-user+template+services+%2B+any+active+_xxxxx+instances%0D%0A%24services+%3D+%40%28%0D%0A++++%27AarSvc%27%2C%0D%0A++++%27BcastDVRUserService%27%2C%0D%0A++++%27CDPUserSvc%27%2C%0D%0A++++%27MessagingService%27%2C%0D%0A++++%27OneSyncSvc%27%2C%0D%0A++++%27UnistoreSvc%27%2C%0D%0A++++%27UserDataSvc%27%0D%0A%29%0D%0A%0D%0Aforeach+%28%24svc+in+%24services%29+%7B%0D%0A++++Stop-Service+-Name+%22%24svc*%22+-Force+-ErrorAction+SilentlyContinue%0D%0A++++Get-ChildItem+%22HKLM%3A%5CSYSTEM%5CCurrentControlSet%5CServices%22+-ErrorAction+SilentlyContinue+%7C%0D%0A++++++++Where-Object+%7B+%24_.PSChildName+-eq+%24svc+-or+%24_.PSChildName+-like+%22%24%7Bsvc%7D_*%22+%7D+%7C%0D%0A++++++++Remove-Item+-Recurse+-Force+-ErrorAction+SilentlyContinue%0D%0A%7D%0D%0A&FirstLogonScriptType0=Ps1&FirstLogonScript1=%3A%3A+1.+Disable+all+EdgeUpdate+scheduled+tasks%0D%0Afor+%2Ff+%22tokens%3D1*+delims%3D%3A%22+%25%25a+in+%28%27schtasks+%2Fquery+%2Ffo+list+%5E%7C+findstr+%2Fi+%22TaskName%3A%22+%5E%7C+findstr+%2Fi+%22MicrosoftEdgeUpdateTask%22%27%29+do+%28%0D%0A++++for+%2Ff+%22tokens%3D*+delims%3D+%22+%25%25t+in+%28%22%25%25b%22%29+do+%28%0D%0A++++++++schtasks+%2Fchange+%2Ftn+%22%25%25t%22+%2Fdisable+%3Enul+2%3E%261%0D%0A++++%29%0D%0A%29%0D%0A%0D%0A%3A%3A+2.+Enforce+Defender+10%25+CPU+cap+even+when+PC+is+idle%0D%0Apowershell+-NoProfile+-ExecutionPolicy+Bypass+-Command+%22Set-MpPreference+-ScanAvgCPULoadFactor+10+-DisableCpuThrottleOnIdleScans+%24false%22+%3Enul+2%3E%261%0D%0A%0D%0A%3A%3A+3.+Disable+8.3+names+%26+strip+existing+short+names+from+C%3A%5C%0D%0Afsutil+8dot3name+set+1+%3Enul+2%3E%261%0D%0Afsutil+8dot3name+strip+%2Ff+%2Fs+C%3A%5C+%3Enul+2%3E%261%0D%0A&FirstLogonScriptType1=Cmd&FirstLogonScript2=Set-MpPreference+-MAPSReporting+0+-SubmitSamplesConsent+2+-DisableBlockAtFirstSeen+%24true%0D%0A&FirstLogonScriptType2=Ps1&AppLockerMode=Skip-->
 	<settings pass="offlineServicing"></settings>
 	<settings pass="windowsPE">
 		<component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
@@ -62,8 +62,8 @@
 	<Extensions xmlns="https://schneegans.de/windows/unattend-generator/">
 		<Build>
 			<Commit>
-				<Hash>8fdf1b99af95977ea38f4922662964dc6324b0df</Hash>
-				<GitHubUrl>https://github.com/cschneegans/unattend-generator/commit/8fdf1b99af95977ea38f4922662964dc6324b0df</GitHubUrl>
+				<Hash>c112aa81e5d35fe06b5c57f7fa09aeb112a9d456</Hash>
+				<GitHubUrl>https://github.com/cschneegans/unattend-generator/commit/c112aa81e5d35fe06b5c57f7fa09aeb112a9d456</GitHubUrl>
 			</Commit>
 		</Build>
 		<ExtractScript>
@@ -290,6 +290,75 @@ powercfg.exe /h off
 		<File path="C:\Windows\Setup\Scripts\unattend-03.ps1">
 Set-NetFirewallProfile -DefaultInboundAction 'Block' -DefaultOutboundAction 'Allow' -Name '*';
 		</File>
+		<File path="C:\Windows\Setup\Scripts\unattend-04.cmd">
+for %%e in (bmp dib gif jfif jpe jpeg jpg jxr png tif tiff wdp) do reg add "HKLM\SOFTWARE\Microsoft\Windows Photo Viewer\Capabilities\FileAssociations" /v ".%%e" /t REG_SZ /d "PhotoViewer.FileAssoc.Tiff" /f
+		</File>
+		<File path="C:\Windows\Setup\Scripts\unattend-05.cmd">
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-MpPreference -DisableCpuThrottleOnIdleScans $false"
+		</File>
+		<File path="C:\Windows\Setup\Scripts\unattend-06.ps1">
+# 1. Remove locked Inbox SystemApps safely (preserves WebView)
+$apps = @(
+    'Microsoft.BingSearch',
+    'Microsoft.Copilot',
+    'Microsoft.ECApp',
+    'Microsoft.MicrosoftEdge',
+    'Microsoft.Windows.AppRep.ChxApp',
+    'Microsoft.Windows.AssignedAccessLockApp',
+    'Microsoft.Windows.CallingShellApp',
+    'Microsoft.Windows.ContentDeliveryManager',
+    'Microsoft.XboxGameCallableUI'
+)
+
+foreach ($app in $apps) {
+    Get-ChildItem "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\InboxApplications" -ErrorAction SilentlyContinue |
+        Where-Object { $_.PSChildName -like "*$app*" } |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+
+    Get-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -like "*$app*" } |
+        Remove-AppxProvisionedPackage -Online -ErrorAction SilentlyContinue
+
+    Get-AppxPackage -AllUsers "*$app*" -ErrorAction SilentlyContinue |
+        Remove-AppxPackage -AllUsers -ErrorAction SilentlyContinue
+}
+
+# 2. Delete the 7 per-user template services + any active _xxxxx instances
+$services = @(
+    'AarSvc',
+    'BcastDVRUserService',
+    'CDPUserSvc',
+    'MessagingService',
+    'OneSyncSvc',
+    'UnistoreSvc',
+    'UserDataSvc'
+)
+
+foreach ($svc in $services) {
+    Stop-Service -Name "$svc*" -Force -ErrorAction SilentlyContinue
+    Get-ChildItem "HKLM:\SYSTEM\CurrentControlSet\Services" -ErrorAction SilentlyContinue |
+        Where-Object { $_.PSChildName -eq $svc -or $_.PSChildName -like "${svc}_*" } |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+}
+		</File>
+		<File path="C:\Windows\Setup\Scripts\unattend-07.cmd">
+:: 1. Disable all EdgeUpdate scheduled tasks
+for /f "tokens=1* delims=:" %%a in ('schtasks /query /fo list ^| findstr /i "TaskName:" ^| findstr /i "MicrosoftEdgeUpdateTask"') do (
+    for /f "tokens=* delims= " %%t in ("%%b") do (
+        schtasks /change /tn "%%t" /disable &gt;nul 2&gt;&amp;1
+    )
+)
+
+:: 2. Enforce Defender 10% CPU cap even when PC is idle
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-MpPreference -ScanAvgCPULoadFactor 10 -DisableCpuThrottleOnIdleScans $false" &gt;nul 2&gt;&amp;1
+
+:: 3. Disable 8.3 names &amp; strip existing short names from C:\
+fsutil 8dot3name set 1 &gt;nul 2&gt;&amp;1
+fsutil 8dot3name strip /f /s C:\ &gt;nul 2&gt;&amp;1
+		</File>
+		<File path="C:\Windows\Setup\Scripts\unattend-08.ps1">
+Set-MpPreference -MAPSReporting 0 -SubmitSamplesConsent 2 -DisableBlockAtFirstSeen $true
+		</File>
 		<File path="C:\Windows\Setup\Scripts\Specialize.ps1">
 $scripts = @(
 	{
@@ -326,6 +395,9 @@ $scripts = @(
 		reg.exe add "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power" /v HiberbootEnabled /t REG_DWORD /d 0 /f;
 	};
 	{
+		reg.exe add "HKLM\Software\Policies\Microsoft\Windows\CloudContent" /v "DisableWindowsConsumerFeatures" /t REG_DWORD /d 1 /f;
+	};
+	{
 		reg.exe add "HKLM\Software\Policies\Microsoft\Edge" /v HideFirstRunExperience /t REG_DWORD /d 1 /f;
 	};
 	{
@@ -343,6 +415,12 @@ $scripts = @(
 	};
 	{
 		&amp; 'C:\Windows\Setup\Scripts\unattend-03.ps1';
+	};
+	{
+		C:\Windows\Setup\Scripts\unattend-04.cmd;
+	};
+	{
+		C:\Windows\Setup\Scripts\unattend-05.cmd;
 	};
 );
 
@@ -405,9 +483,6 @@ $scripts = @(
 		reg.exe add "HKU\DefaultUser\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" /v "Hidden" /t REG_DWORD /d 1 /f;
 	};
 	{
-		reg.exe add "HKU\DefaultUser\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" /v "ShowSuperHidden" /t REG_DWORD /d 1 /f;
-	};
-	{
 		if( [System.Environment]::OSVersion.Version.Build -lt 20000 ) {
 			# Windows 10
 			Set-ItemProperty -LiteralPath 'Registry::HKU\DefaultUser\Software\Microsoft\Windows\CurrentVersion\Explorer' -Name 'EnableAutoTray' -Type 'DWord' -Value 0 -Force;
@@ -426,6 +501,31 @@ $scripts = @(
 		reg.exe add "HKU\DefaultUser\Software\Microsoft\Edge\SmartScreenPuaEnabled" /ve /t REG_DWORD /d 0 /f;
 		reg.exe add "HKU\DefaultUser\Software\Microsoft\Windows\CurrentVersion\AppHost" /v EnableWebContentEvaluation /t REG_DWORD /d 0 /f;
 		reg.exe add "HKU\DefaultUser\Software\Microsoft\Windows\CurrentVersion\AppHost" /v PreventOverride /t REG_DWORD /d 0 /f;
+	};
+	{
+		$names = @(
+		  'ContentDeliveryAllowed';
+		  'FeatureManagementEnabled';
+		  'OEMPreInstalledAppsEnabled';
+		  'PreInstalledAppsEnabled';
+		  'PreInstalledAppsEverEnabled';
+		  'SilentInstalledAppsEnabled';
+		  'SoftLandingEnabled';
+		  'SubscribedContentEnabled';
+		  'SubscribedContent-310093Enabled';
+		  'SubscribedContent-338387Enabled';
+		  'SubscribedContent-338388Enabled';
+		  'SubscribedContent-338389Enabled';
+		  'SubscribedContent-338393Enabled';
+		  'SubscribedContent-353694Enabled';
+		  'SubscribedContent-353696Enabled';
+		  'SubscribedContent-353698Enabled';
+		  'SystemPaneSuggestionsEnabled';
+		);
+		
+		foreach( $name in $names ) {
+		  reg.exe add "HKU\DefaultUser\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager" /v $name /t REG_DWORD /d 0 /f;
+		}
 	};
 	{
 		reg.exe add "HKU\DefaultUser\Software\Microsoft\Windows\DWM" /v ColorPrevalence /t REG_DWORD /d 0 /f;
@@ -453,6 +553,15 @@ $scripts = @(
 		</File>
 		<File path="C:\Windows\Setup\Scripts\FirstLogon.ps1">
 $scripts = @(
+	{
+		&amp; 'C:\Windows\Setup\Scripts\unattend-06.ps1';
+	};
+	{
+		C:\Windows\Setup\Scripts\unattend-07.cmd;
+	};
+	{
+		&amp; 'C:\Windows\Setup\Scripts\unattend-08.ps1';
+	};
 	{
 		Remove-Item -LiteralPath @(
 		  'C:\Windows\Panther\unattend.xml';
