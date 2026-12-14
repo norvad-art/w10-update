@@ -1,0 +1,172 @@
+name: 2 - Build Custom Debloated IoT LTSC ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Specific Workflow 1 Run ID (leave blank to auto-fetch latest successful run)"
+        required: false
+        default: ""
+      run_debloat:
+        description: "Run disable_telemetry.cmd (CBS Removal & Registry Hardening)"
+        required: true
+        type: boolean
+        default: true
+      image_format:
+        description: "Install Image Compression Format"
+        required: true
+        type: choice
+        default: "esd"
+        options:
+          - esd
+          - wim
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  build-custom-iso:
+    runs-on: windows-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository scripts
+        uses: actions/checkout@v4
+
+      - name: Disable Defender Real-Time Protection & Add Exclusions
+        shell: pwsh
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionPath "D:\work" -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionPath "D:\out" -ErrorAction SilentlyContinue
+
+      - name: Find latest Workflow 1 Run ID (if not provided)
+        id: find_run
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $inputRunId = "${{ github.event.inputs.run_id }}".Trim()
+          if ($inputRunId) {
+            Write-Host "Using provided Run ID: $inputRunId"
+            "run_id=$inputRunId" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "Fetching latest successful run of '1-slipstream-wim.yml'..."
+            $latestId = gh run list --workflow="1-slipstream-wim.yml" --status=success --limit=1 --json databaseId --jq ".[0].databaseId"
+            if (-not $latestId) {
+              throw "No successful run of '1-slipstream-wim.yml' found! Please run Workflow 1 first."
+            }
+            Write-Host "Found latest Run ID: $latestId"
+            "run_id=$latestId" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Download updated-iot-wim Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: updated-iot-wim
+          run-id: ${{ steps.find_run.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: D:\work\sources
+
+      - name: Download iso-skeleton Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: iso-skeleton
+          run-id: ${{ steps.find_run.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: D:\work\skeleton
+
+      - name: Run disable_telemetry.cmd (CBS Removal & Registry Hardening)
+        if: ${{ inputs.run_debloat }}
+        shell: cmd
+        run: |
+          set "SCRIPTS_DIR=%GITHUB_WORKSPACE%\scripts"
+          set "WIM_FILE=D:\work\sources\install.wim"
+
+          if not exist "%WIM_FILE%" (
+            echo [ERROR] install.wim not found at "%WIM_FILE%"
+            exit /b 1
+          )
+
+          echo [INFO] Running disable_telemetry.cmd on %WIM_FILE%...
+          call "%SCRIPTS_DIR%\disable_telemetry.cmd" "%WIM_FILE%"
+          if %errorlevel% neq 0 (
+            echo [ERROR] disable_telemetry.cmd failed with exit code %errorlevel%
+            exit /b %errorlevel%
+          )
+
+      - name: Compress Image & Build Bootable ISO
+        shell: pwsh
+        run: |
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          New-Item -ItemType Directory -Path "D:\out" -Force | Out-Null
+
+          $format     = "${{ github.event.inputs.image_format }}"
+          $debloated  = "${{ inputs.run_debloat }}"
+          $scriptsDir = Join-Path $env:GITHUB_WORKSPACE "scripts"
+          $skelDir    = "D:\work\skeleton"
+          $modWim     = "D:\work\sources\install.wim"
+          $bootWim    = Join-Path $skelDir "sources\boot.wim"
+          $isoName    = if ($debloated -eq "true") { "Win10_IoT_LTSC_Custom.iso" } else { "Win10_IoT_LTSC_Updated_Clean.iso" }
+          $outIso     = Join-Path "D:\out" $isoName
+
+          # 1. Compress boot.wim if not already LZX
+          $bootInfo = dism.exe /English /Get-WimInfo /WimFile:"$bootWim" /Index:1
+          if ($bootInfo -notmatch "Compression : LZX") {
+            Write-Host "Compressing boot.wim (max)..."
+            dism.exe /English /Export-Image /SourceImageFile:"$bootWim" /All /DestinationImageFile:"D:\work\boot_max.wim" /Compress:max /CheckIntegrity
+            if ($LASTEXITCODE -ne 0) { throw "Failed to compress boot.wim." }
+            Move-Item -Path "D:\work\boot_max.wim" -Destination $bootWim -Force
+          }
+
+          # 2. Export install image based on selected toggle (ESD vs WIM)
+          if ($format -eq "esd") {
+            $destImage = Join-Path $skelDir "sources\install.esd"
+            $compType  = "recovery"
+            $labelDesc = "ESD (Compress:recovery)"
+          } else {
+            $destImage = Join-Path $skelDir "sources\install.wim"
+            $compType  = "max"
+            $labelDesc = "WIM (Compress:max)"
+          }
+
+          Write-Host "Exporting image as $labelDesc..."
+          dism.exe /English /Export-Image /SourceImageFile:"$modWim" /All /DestinationImageFile:"$destImage" /Compress:$compType /CheckIntegrity
+          if ($LASTEXITCODE -ne 0) { throw "Failed to export $destImage." }
+
+          # Remove working WIM to free runner disk space before oscdimg
+          Remove-Item -Path $modWim -Force
+
+          # 3. Copy autounattend.xml and build bootable ISO
+          Copy-Item -Path (Join-Path $scriptsDir "autounattend.xml") -Destination (Join-Path $skelDir "autounattend.xml") -Force
+
+          $oscdimg  = Join-Path $scriptsDir "oscdimg.exe"
+          $etfsboot = Join-Path $skelDir "boot\etfsboot.com"
+          $efisys   = Join-Path $skelDir "efi\microsoft\boot\efisys.bin"
+
+          Write-Host "Building bootable ISO with oscdimg.exe..."
+          & "$oscdimg" -m -o -u2 -udfver102 -l"CCCOMA_X64FRE_EN-US_DV9" "-bootdata:2#p0,e,b$etfsboot#pEF,e,b$efisys" "$skelDir" "$outIso"
+          if ($LASTEXITCODE -ne 0) { throw "oscdimg.exe failed with exit code $LASTEXITCODE." }
+
+          $sw.Stop()
+          $isoGB   = [math]::Round((Get-Item $outIso).Length / 1GB, 3)
+          $sha256  = (Get-FileHash -Path $outIso -Algorithm SHA256).Hash
+          $minutes = [math]::Round($sw.Elapsed.TotalMinutes, 1)
+
+          "### Workflow 2 Summary" >> $env:GITHUB_STEP_SUMMARY
+          "- **Source Workflow 1 Run ID:** ``${{ steps.find_run.outputs.run_id }}``" >> $env:GITHUB_STEP_SUMMARY
+          "- **Debloat & Telemetry Removal:** ``$debloated``" >> $env:GITHUB_STEP_SUMMARY
+          "- **Image Format:** ``$labelDesc``" >> $env:GITHUB_STEP_SUMMARY
+          "- **Output ISO:** ``$isoName`` ($isoGB GB)" >> $env:GITHUB_STEP_SUMMARY
+          "- **SHA-256:** ``$sha256``" >> $env:GITHUB_STEP_SUMMARY
+          "- **Build Time:** $minutes min" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload Final Custom ISO Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.run_debloat && 'Win10-IoT-LTSC-Custom-ISO' || 'Win10-IoT-LTSC-Updated-Clean-ISO' }}
+          path: D:\out\*.iso
+          retention-days: 7
+          compression-level: 0
