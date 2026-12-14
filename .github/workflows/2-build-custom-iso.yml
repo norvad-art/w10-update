@@ -34,7 +34,7 @@ jobs:
       - name: Checkout repository scripts
         uses: actions/checkout@v4
 
-      - name: Disable Defender Real-Time Protection & Add Exclusions
+      - name: Disable Defender Real-Time Protection & Verify Scripts
         shell: pwsh
         run: |
           Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
@@ -42,19 +42,31 @@ jobs:
           Add-MpPreference -ExclusionPath "D:\work" -ErrorAction SilentlyContinue
           Add-MpPreference -ExclusionPath "D:\out" -ErrorAction SilentlyContinue
 
+          $scriptsDir = Join-Path $env:GITHUB_WORKSPACE "scripts"
+          $required = @("oscdimg.exe", "autounattend.xml")
+          if ("${{ inputs.run_debloat }}" -eq "true") {
+            $required += @("disable_telemetry.cmd", "Elevate_as_TI.ps1")
+          }
+          foreach ($file in $required) {
+            $full = Join-Path $scriptsDir $file
+            if (-not (Test-Path $full)) {
+              throw "Missing required file in repository: scripts/$file"
+            }
+          }
+
       - name: Find latest Workflow 1 Run ID (if not provided)
         id: find_run
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $inputRunId = "${{ github.event.inputs.run_id }}".Trim()
+          $inputRunId = "${{ inputs.run_id }}".Trim()
           if ($inputRunId) {
             Write-Host "Using provided Run ID: $inputRunId"
             "run_id=$inputRunId" >> $env:GITHUB_OUTPUT
           } else {
             Write-Host "Fetching latest successful run of '1-slipstream-wim.yml'..."
-            $latestId = gh run list --workflow="1-slipstream-wim.yml" --status=success --limit=1 --json databaseId --jq ".[0].databaseId"
+            $latestId = gh run list --repo "${{ github.repository }}" --workflow="1-slipstream-wim.yml" --status=success --limit=1 --json databaseId --jq ".[0].databaseId"
             if (-not $latestId) {
               throw "No successful run of '1-slipstream-wim.yml' found! Please run Workflow 1 first."
             }
@@ -103,7 +115,7 @@ jobs:
           $sw = [System.Diagnostics.Stopwatch]::StartNew()
           New-Item -ItemType Directory -Path "D:\out" -Force | Out-Null
 
-          $format     = "${{ github.event.inputs.image_format }}"
+          $format     = "${{ inputs.image_format }}"
           $debloated  = "${{ inputs.run_debloat }}"
           $scriptsDir = Join-Path $env:GITHUB_WORKSPACE "scripts"
           $skelDir    = "D:\work\skeleton"
@@ -139,7 +151,7 @@ jobs:
           # Remove working WIM to free runner disk space before oscdimg
           Remove-Item -Path $modWim -Force
 
-          # 3. Copy autounattend.xml and build bootable ISO
+          # 3. Copy autounattend.xml and build bootable ISO via cmd.exe to preserve exact quoting
           Copy-Item -Path (Join-Path $scriptsDir "autounattend.xml") -Destination (Join-Path $skelDir "autounattend.xml") -Force
 
           $oscdimg  = Join-Path $scriptsDir "oscdimg.exe"
@@ -147,7 +159,8 @@ jobs:
           $efisys   = Join-Path $skelDir "efi\microsoft\boot\efisys.bin"
 
           Write-Host "Building bootable ISO with oscdimg.exe..."
-          & "$oscdimg" -m -o -u2 -udfver102 -l"CCCOMA_X64FRE_EN-US_DV9" "-bootdata:2#p0,e,b$etfsboot#pEF,e,b$efisys" "$skelDir" "$outIso"
+          $cmdLine = "`"$oscdimg`" -m -o -u2 -udfver102 -l`"CCCOMA_X64FRE_EN-US_DV9`" -bootdata:2#p0,e,b`"$etfsboot`"#pEF,e,b`"$efisys`" `"$skelDir`" `"$outIso`""
+          cmd.exe /c $cmdLine
           if ($LASTEXITCODE -ne 0) { throw "oscdimg.exe failed with exit code $LASTEXITCODE." }
 
           $sw.Stop()
