@@ -73,7 +73,7 @@ if %errorlevel% neq 0 (
 rem == Offline verification scan to check component store for file corruption ==
 dism /English /scratchdir:temp /Image:mount /Cleanup-Image /ScanHealth
 
-rem == Unlock & remove locked CBS packages natively via PowerShell + DISM ==
+rem == Unlock & batch-remove locked CBS packages natively via PowerShell + single DISM transaction ==
 set "WPR_LIST=%~dp0remove_components.txt"
 if exist "%WPR_LIST%" (
     reg load HKLM\WIM_CBS_SOFT "mount\Windows\System32\config\SOFTWARE" >nul
@@ -87,16 +87,25 @@ if exist "%WPR_LIST%" (
         "    Write-Host '[UNLOCK]' $pkg;" ^
         "    Set-ItemProperty $_.PSPath -Name Visibility -Value 1 -Type DWord -ErrorAction SilentlyContinue;" ^
         "    Remove-Item ($_.PSPath + '\Owners') -Recurse -Force -ErrorAction SilentlyContinue;" ^
-        "    $matched += '/PackageName:' + $pkg;" ^
+        "    $matched += $pkg;" ^
         "  }" ^
         "};" ^
         "$matched | Set-Content 'temp\matched_pkgs.txt'"
     reg unload HKLM\WIM_CBS_SOFT >nul
 
     if exist "temp\matched_pkgs.txt" (
-        for /f "usebackq tokens=*" %%P in ("temp\matched_pkgs.txt") do (
-            dism /English /scratchdir:temp /image:mount /Remove-Package %%P
-        )
+        powershell -NoProfile -Command ^
+            "$pkgs = Get-Content 'temp\matched_pkgs.txt' | Where-Object { $_ };" ^
+            "if ($pkgs.Count -gt 0) {" ^
+            "  Write-Host ('[INFO] Batch removing ' + $pkgs.Count + ' CBS packages in a single DISM pass...');" ^
+            "  $argsList = @('/English', '/ScratchDir:temp', '/Image:mount', '/Remove-Package');" ^
+            "  foreach ($p in $pkgs) { $argsList += ('/PackageName:' + $p) };" ^
+            "  & dism.exe @argsList;" ^
+            "  if ($LASTEXITCODE -ne 0) {" ^
+            "    Write-Warning 'Batch DISM returned exit code ' $LASTEXITCODE ' - falling back to individual removal...';" ^
+            "    foreach ($p in $pkgs) { & dism.exe /English /ScratchDir:temp /Image:mount /Remove-Package ('/PackageName:' + $p) }" ^
+            "  }" ^
+            "}"
     )
 )
 
