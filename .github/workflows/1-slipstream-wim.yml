@@ -7,8 +7,17 @@ on:
         description: Direct URL, .torrent URL, or magnet link for en-us_windows_10_iot_enterprise_ltsc_2021_x64_dvd_257ad90f.iso
         required: true
       lcu_url:
-        description: Direct download URL for Latest Cumulative Update (.msu / .cab)
+        description: Direct download URL for Latest OS Cumulative Update (.msu / .cab)
         required: true
+      include_dotnet:
+        description: "Slipstream Monthly .NET Framework 3.5 & 4.8 Security Update"
+        required: false
+        type: boolean
+        default: false
+      dotnet_url:
+        description: "Direct download URL for .NET Framework 3.5 & 4.8 Cumulative Update (.msu / .cab) [Required if toggle is checked]"
+        required: false
+        default: ""
 
 jobs:
   slipstream-wim:
@@ -23,16 +32,23 @@ jobs:
           Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE -ErrorAction SilentlyContinue
           Add-MpPreference -ExclusionPath "D:\work" -ErrorAction SilentlyContinue
 
-      - name: Download and verify base ISO + LCU
+      - name: Download and verify base ISO + Updates
         shell: pwsh
         run: |
+          $includeDotnet = "${{ inputs.include_dotnet }}"
+          $dotnetUrl     = "${{ inputs.dotnet_url }}".Trim()
+
+          if ($includeDotnet -eq "true" -and -not $dotnetUrl) {
+            throw "You enabled 'include_dotnet', but 'dotnet_url' is empty. Please provide the .NET .msu/.cab download URL."
+          }
+
           foreach ($d in @("D:\work\updates", "D:\work\mount", "D:\work\skeleton", "D:\work\out")) {
             New-Item -ItemType Directory -Path $d -Force | Out-Null
           }
 
           choco install aria2 -y --no-progress | Out-Null
 
-          $isoUrl = "${{ github.event.inputs.iso_url }}".Trim()
+          $isoUrl = "${{ inputs.iso_url }}".Trim()
           $isoPath = "D:\work\base.iso"
           $expectedSha = "a0334f31ea7a3e6932b9ad7206608248f0bd40698bfb8fc65f14fc5e4976c160"
           $ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -74,17 +90,32 @@ jobs:
           }
           Write-Host "SHA-256 verified: $actualSha"
 
-          $lcuUrl = "${{ github.event.inputs.lcu_url }}".Trim()
+          # Download OS LCU
+          $lcuUrl = "${{ inputs.lcu_url }}".Trim()
           $lcuName = [System.IO.Path]::GetFileName(([System.Uri]$lcuUrl).LocalPath)
           if ($lcuName -notmatch '\.(msu|cab)$') { $lcuName = "lcu.msu" }
           $lcuDest = Join-Path "D:\work\updates" $lcuName
 
-          Write-Host "Downloading $lcuName..."
-          curl.exe -L --fail --retry 3 -o "$lcuDest" "$lcuUrl"
+          Write-Host "Downloading OS LCU: $lcuName..."
+          curl.exe -L -A "$ua" --fail --retry 3 -o "$lcuDest" "$lcuUrl"
           if ($LASTEXITCODE -ne 0) { throw "Failed to download LCU from $lcuUrl" }
           "LCU_PATH=$lcuDest" >> $env:GITHUB_ENV
 
-      - name: Extract ISO, Trim Index 2 & Slipstream LCU
+          # Download Optional .NET Security Update (only when toggle is enabled)
+          if ($includeDotnet -eq "true") {
+            $dotnetName = [System.IO.Path]::GetFileName(([System.Uri]$dotnetUrl).LocalPath)
+            if ($dotnetName -notmatch '\.(msu|cab)$') { $dotnetName = "dotnet.msu" }
+            $dotnetDest = Join-Path "D:\work\updates" $dotnetName
+
+            Write-Host "Downloading .NET Security Update: $dotnetName..."
+            curl.exe -L -A "$ua" --fail --retry 3 -o "$dotnetDest" "$dotnetUrl"
+            if ($LASTEXITCODE -ne 0) { throw "Failed to download .NET update from $dotnetUrl" }
+            "DOTNET_PATH=$dotnetDest" >> $env:GITHUB_ENV
+          } else {
+            Write-Host "Skipping .NET Security Update (toggle disabled)."
+          }
+
+      - name: Extract ISO, Trim Index 2 & Slipstream Updates
         shell: pwsh
         run: |
           $sw = [System.Diagnostics.Stopwatch]::StartNew()
@@ -111,11 +142,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "DISM trim failed." }
           Remove-Item -Path "D:\work\sources" -Recurse -Force
 
-          # Expand .msu to separate SSU cab from LCU cab (prevents pending servicing stack failure)
-          $msuExpanded = "D:\work\updates\expanded"
+          # Expand OS .msu to separate SSU cab from LCU cab
+          $msuExpanded = "D:\work\updates\expanded_lcu"
           New-Item -ItemType Directory -Path $msuExpanded -Force | Out-Null
           if ($env:LCU_PATH -match '\.msu$') {
-            Write-Host "Expanding MSU package to extract SSU and LCU CABs..."
+            Write-Host "Expanding OS MSU package to extract SSU and LCU CABs..."
             expand.exe -F:* "$env:LCU_PATH" "$msuExpanded" | Out-Null
             $ssuCabs = Get-ChildItem -Path $msuExpanded -Filter "SSU-*.cab"
             $lcuCabs = Get-ChildItem -Path $msuExpanded -Filter "Windows10.0-*.cab" | Where-Object { $_.Name -notmatch '^SSU-' }
@@ -138,20 +169,34 @@ jobs:
               }
             }
 
-            # 2. Install LCU CAB(s) (or original MSU if no inner CABs found) with automatic retry
+            # 2. Install OS LCU CAB(s) with automatic retry
             $targets = if ($lcuCabs.Count -gt 0) { $lcuCabs } else { @(Get-Item "$env:LCU_PATH") }
             foreach ($pkg in $targets) {
-              Write-Host "Installing LCU package: $($pkg.Name)..."
+              Write-Host "Installing OS LCU package: $($pkg.Name)..."
               dism.exe /English /Image:"D:\work\mount" /Add-Package /PackagePath:"$($pkg.FullName)"
               if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
                 Write-Warning "DISM returned exit code $LASTEXITCODE (pending servicing update). Retrying $($pkg.Name)..."
                 dism.exe /English /Image:"D:\work\mount" /Add-Package /PackagePath:"$($pkg.FullName)"
                 if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
-                  throw "DISM Add-Package failed after retry with exit code $LASTEXITCODE."
+                  throw "DISM OS LCU Add-Package failed after retry with exit code $LASTEXITCODE."
                 }
               }
             }
 
+            # 3. Install Optional .NET Security Update (if toggle enabled)
+            if ($env:DOTNET_PATH -and (Test-Path $env:DOTNET_PATH)) {
+              Write-Host "Installing .NET Security Update: $(Split-Path -Leaf $env:DOTNET_PATH)..."
+              dism.exe /English /Image:"D:\work\mount" /Add-Package /PackagePath:"$env:DOTNET_PATH"
+              if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
+                Write-Warning "DISM returned exit code $LASTEXITCODE for .NET update. Retrying..."
+                dism.exe /English /Image:"D:\work\mount" /Add-Package /PackagePath:"$env:DOTNET_PATH"
+                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
+                  throw "DISM .NET Add-Package failed after retry with exit code $LASTEXITCODE."
+                }
+              }
+            }
+
+            # 4. Cleanup & ResetBase (runs after both OS LCU and .NET CU are integrated)
             Write-Host "Running /StartComponentCleanup /ResetBase..."
             dism.exe /English /Image:"D:\work\mount" /Cleanup-Image /StartComponentCleanup /ResetBase
             if ($LASTEXITCODE -ne 0) { throw "DISM ResetBase failed." }
@@ -173,10 +218,12 @@ jobs:
           $wimGB = [math]::Round((Get-Item $trimmedWim).Length / 1GB, 3)
           $skelMB = [math]::Round(((Get-ChildItem "D:\work\skeleton" -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB, 1)
           $minutes = [math]::Round($sw.Elapsed.TotalMinutes, 1)
+          $netStatus = if ($env:DOTNET_PATH) { "Included" } else { "Skipped" }
 
           "### Workflow 1 Summary" >> $env:GITHUB_STEP_SUMMARY
           "- **WIM Artifact:** ``updated-iot-wim`` (``install.wim``, $wimGB GB)" >> $env:GITHUB_STEP_SUMMARY
           "- **ISO Skeleton Artifact:** ``iso-skeleton`` ($skelMB MB)" >> $env:GITHUB_STEP_SUMMARY
+          "- **.NET 3.5 & 4.8 Security Update:** ``$netStatus``" >> $env:GITHUB_STEP_SUMMARY
           "- **Build Time:** $minutes min" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Upload Updated install.wim Artifact
