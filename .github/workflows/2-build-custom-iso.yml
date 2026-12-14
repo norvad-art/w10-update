@@ -112,6 +112,11 @@ jobs:
             exit /b 1
           )
 
+          if /i "${{ inputs.remove_cbs }}"=="false" (
+            echo [INFO] remove_cbs toggle is OFF - skipping remove_components.txt package removal...
+            if exist "%SCRIPTS_DIR%\remove_components.txt" del /f /q "%SCRIPTS_DIR%\remove_components.txt"
+          )
+
           echo [INFO] Running disable_telemetry.cmd on %WIM_FILE%...
           call "%SCRIPTS_DIR%\disable_telemetry.cmd" "%WIM_FILE%"
           if %errorlevel% neq 0 (
