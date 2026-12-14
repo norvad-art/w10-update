@@ -1,0 +1,195 @@
+name: 1 - Slipstream IoT LTSC WIM
+
+on:
+  workflow_dispatch:
+    inputs:
+      iso_url:
+        description: Direct URL, .torrent URL, or magnet link for en-us_windows_10_iot_enterprise_ltsc_2021_x64_dvd_257ad90f.iso
+        required: true
+      lcu_url:
+        description: Direct download URL for Latest Cumulative Update (.msu / .cab)
+        required: true
+
+jobs:
+  slipstream-wim:
+    runs-on: windows-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Disable Defender Real-Time Protection
+        shell: pwsh
+        run: |
+          Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE -ErrorAction SilentlyContinue
+          Add-MpPreference -ExclusionPath "D:\work" -ErrorAction SilentlyContinue
+
+      - name: Download and verify base ISO + LCU
+        shell: pwsh
+        run: |
+          foreach ($d in @("D:\work\updates", "D:\work\mount", "D:\work\skeleton", "D:\work\out")) {
+            New-Item -ItemType Directory -Path $d -Force | Out-Null
+          }
+
+          choco install aria2 -y --no-progress | Out-Null
+
+          $isoUrl = "${{ github.event.inputs.iso_url }}".Trim()
+          $isoPath = "D:\work\base.iso"
+          $expectedSha = "a0334f31ea7a3e6932b9ad7206608248f0bd40698bfb8fc65f14fc5e4976c160"
+          $ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+          if ($isoUrl -match "^magnet:\?" -or $isoUrl -match "\.torrent(\?.*)?$") {
+            New-Item -ItemType Directory -Path "D:\work\torrent" -Force | Out-Null
+            aria2c --dir="D:\work\torrent" `
+              --seed-time=0 `
+              --file-allocation=none `
+              --bt-max-peers=100 `
+              --user-agent="$ua" `
+              --summary-interval=15 `
+              "$isoUrl"
+            if ($LASTEXITCODE -ne 0) { throw "Torrent/magnet download failed." }
+
+            $dlIso = Get-ChildItem -Path "D:\work\torrent" -Filter "*.iso" -Recurse | Sort-Object Length -Descending | Select-Object -First 1
+            if (-not $dlIso) { throw "No .iso found in torrent/magnet download." }
+            Move-Item -Path $dlIso.FullName -Destination $isoPath -Force
+            Remove-Item -Path "D:\work\torrent" -Recurse -Force -ErrorAction SilentlyContinue
+          } else {
+            $uri = [System.Uri]$isoUrl
+            aria2c --dir="D:\work" `
+              --out="base.iso" `
+              --file-allocation=none `
+              -x 16 -s 16 -k 1M `
+              --max-tries=5 `
+              --retry-wait=3 `
+              --user-agent="$ua" `
+              --referer="$($uri.Scheme)://$($uri.Host)/" `
+              --summary-interval=15 `
+              "$isoUrl"
+            if ($LASTEXITCODE -ne 0) { throw "ISO download failed." }
+          }
+
+          Write-Host "Verifying SHA-256 checksum of base.iso..."
+          $actualSha = (Get-FileHash -Path $isoPath -Algorithm SHA256).Hash.ToLower()
+          if ($actualSha -ne $expectedSha) {
+            throw "SHA-256 mismatch! Expected: $expectedSha | Actual: $actualSha"
+          }
+          Write-Host "SHA-256 verified: $actualSha"
+
+          $lcuUrl = "${{ github.event.inputs.lcu_url }}".Trim()
+          $lcuName = [System.IO.Path]::GetFileName(([System.Uri]$lcuUrl).LocalPath)
+          if ($lcuName -notmatch '\.(msu|cab)$') { $lcuName = "lcu.msu" }
+          $lcuDest = Join-Path "D:\work\updates" $lcuName
+
+          Write-Host "Downloading $lcuName..."
+          curl.exe -L --fail --retry 3 -o "$lcuDest" "$lcuUrl"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to download LCU from $lcuUrl" }
+          "LCU_PATH=$lcuDest" >> $env:GITHUB_ENV
+
+      - name: Extract ISO, Trim Index 2 & Slipstream LCU
+        shell: pwsh
+        run: |
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+
+          Write-Host "Extracting sources\install.wim..."
+          7z x "D:\work\base.iso" "sources\install.wim" -o"D:\work" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z install.wim extraction failed." }
+
+          Write-Host "Extracting ISO skeleton (excluding install.wim)..."
+          7z x "D:\work\base.iso" -o"D:\work\skeleton" "-x!sources\install.wim" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z skeleton extraction failed." }
+
+          Remove-Item -Path "D:\work\base.iso" -Force -ErrorAction SilentlyContinue
+
+          Get-ChildItem -Path "D:\work\skeleton" -Recurse -Force | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReadOnly } | ForEach-Object {
+            $_.Attributes = $_.Attributes -bxor [IO.FileAttributes]::ReadOnly
+          }
+
+          $rawWim = "D:\work\sources\install.wim"
+          $trimmedWim = "D:\work\out\install.wim"
+
+          Write-Host "Trimming install.wim to Index 2 (IoT Enterprise LTSC)..."
+          dism.exe /English /Export-Image /SourceImageFile:"$rawWim" /SourceIndex:2 /DestinationImageFile:"$trimmedWim" /Compress:max /CheckIntegrity
+          if ($LASTEXITCODE -ne 0) { throw "DISM trim failed." }
+          Remove-Item -Path "D:\work\sources" -Recurse -Force
+
+          # Expand .msu to separate SSU cab from LCU cab (prevents pending servicing stack failure)
+          $msuExpanded = "D:\work\updates\expanded"
+          New-Item -ItemType Directory -Path $msuExpanded -Force | Out-Null
+          if ($env:LCU_PATH -match '\.msu$') {
+            Write-Host "Expanding MSU package to extract SSU and LCU CABs..."
+            expand.exe -F:* "$env:LCU_PATH" "$msuExpanded" | Out-Null
+            $ssuCabs = Get-ChildItem -Path $msuExpanded -Filter "SSU-*.cab"
+            $lcuCabs = Get-ChildItem -Path $msuExpanded -Filter "Windows10.0-*.cab" | Where-Object { $_.Name -notmatch '^SSU-' }
+          } else {
+            $ssuCabs = @()
+            $lcuCabs = @(Get-Item "$env:LCU_PATH")
+          }
+
+          Write-Host "Mounting trimmed install.wim (Index 1)..."
+          dism.exe /English /Mount-Wim /WimFile:"$trimmedWim" /Index:1 /MountDir:"D:\work\mount"
+          if ($LASTEXITCODE -ne 0) { throw "Failed to mount install.wim." }
+
+          try {
+            # 1. Install SSU CAB first if present
+            foreach ($ssu in $ssuCabs) {
+              Write-Host "Installing Servicing Stack Update: $($ssu.Name)..."
+              dism.exe /English /Image:"D:\work\mount" /Add-Package /PackagePath:"$($ssu.FullName)"
+              if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
+                throw "DISM SSU Add-Package failed with exit code $LASTEXITCODE."
+              }
+            }
+
+            # 2. Install LCU CAB(s) (or original MSU if no inner CABs found) with automatic retry
+            $targets = if ($lcuCabs.Count -gt 0) { $lcuCabs } else { @(Get-Item "$env:LCU_PATH") }
+            foreach ($pkg in $targets) {
+              Write-Host "Installing LCU package: $($pkg.Name)..."
+              dism.exe /English /Image:"D:\work\mount" /Add-Package /PackagePath:"$($pkg.FullName)"
+              if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
+                Write-Warning "DISM returned exit code $LASTEXITCODE (pending servicing update). Retrying $($pkg.Name)..."
+                dism.exe /English /Image:"D:\work\mount" /Add-Package /PackagePath:"$($pkg.FullName)"
+                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
+                  throw "DISM Add-Package failed after retry with exit code $LASTEXITCODE."
+                }
+              }
+            }
+
+            Write-Host "Running /StartComponentCleanup /ResetBase..."
+            dism.exe /English /Image:"D:\work\mount" /Cleanup-Image /StartComponentCleanup /ResetBase
+            if ($LASTEXITCODE -ne 0) { throw "DISM ResetBase failed." }
+
+            Write-Host "Committing and unmounting..."
+            dism.exe /English /Unmount-Wim /MountDir:"D:\work\mount" /Commit
+            if ($LASTEXITCODE -ne 0) { throw "Failed to commit install.wim." }
+          } catch {
+            dism.exe /English /Unmount-Wim /MountDir:"D:\work\mount" /Discard | Out-Null
+            throw
+          }
+
+          Write-Host "Re-exporting install.wim with /Compress:max..."
+          dism.exe /English /Export-Image /SourceImageFile:"$trimmedWim" /SourceIndex:1 /DestinationImageFile:"D:\work\out\install_clean.wim" /Compress:max /CheckIntegrity
+          if ($LASTEXITCODE -ne 0) { throw "Final WIM optimization failed." }
+          Move-Item -Path "D:\work\out\install_clean.wim" -Destination $trimmedWim -Force
+
+          $sw.Stop()
+          $wimGB = [math]::Round((Get-Item $trimmedWim).Length / 1GB, 3)
+          $skelMB = [math]::Round(((Get-ChildItem "D:\work\skeleton" -Recurse -File | Measure-Object Length -Sum).Sum) / 1MB, 1)
+          $minutes = [math]::Round($sw.Elapsed.TotalMinutes, 1)
+
+          "### Workflow 1 Summary" >> $env:GITHUB_STEP_SUMMARY
+          "- **WIM Artifact:** ``updated-iot-wim`` (``install.wim``, $wimGB GB)" >> $env:GITHUB_STEP_SUMMARY
+          "- **ISO Skeleton Artifact:** ``iso-skeleton`` ($skelMB MB)" >> $env:GITHUB_STEP_SUMMARY
+          "- **Build Time:** $minutes min" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload Updated install.wim Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: updated-iot-wim
+          path: D:\work\out\install.wim
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload ISO Skeleton Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: iso-skeleton
+          path: D:\work\skeleton
+          retention-days: 7
