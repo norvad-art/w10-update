@@ -1,0 +1,289 @@
+name: 3 - Test Boot Custom ISO in KVM VM
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Specific Workflow 2 Run ID (leave blank to auto-fetch latest successful run)"
+        required: false
+        default: ""
+      install_wait_minutes:
+        description: "Minutes to wait for unattended install + desktop load"
+        required: true
+        type: choice
+        default: "18"
+        options:
+          - "15"
+          - "18"
+          - "21"
+          - "24"
+          - "30"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  test-boot-vm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Find latest Workflow 2 Run ID & Artifact Name
+        id: find_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          INPUT_RUN_ID="${{ inputs.run_id }}"
+          INPUT_RUN_ID="${INPUT_RUN_ID// /}"
+
+          if [ -n "$INPUT_RUN_ID" ]; then
+            RUN_ID="$INPUT_RUN_ID"
+            echo "Using provided Run ID: $RUN_ID"
+          else
+            echo "Fetching latest successful run of '2-build-custom-iso.yml'..."
+            RUN_ID=$(gh run list --repo "${{ github.repository }}" --workflow="2-build-custom-iso.yml" --status=success --limit=1 --json databaseId --jq ".[0].databaseId")
+            if [ -z "$RUN_ID" ] || [ "$RUN_ID" == "null" ]; then
+              echo "::error::No successful run of '2-build-custom-iso.yml' found! Run Workflow 2 first."
+              exit 1
+            fi
+            echo "Found latest Run ID: $RUN_ID"
+          fi
+
+          ARTIFACT_NAME=$(gh api "repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[] | select(.name | endswith("-ISO")) | .name' | head -n 1)
+          if [ -z "$ARTIFACT_NAME" ]; then
+            echo "::error::No ISO artifact found on Run ID $RUN_ID."
+            exit 1
+          fi
+
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
+          echo "Detected artifact: $ARTIFACT_NAME"
+
+      - name: Download ISO Artifact from Workflow 2
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ steps.find_run.outputs.artifact_name }}
+          run-id: ${{ steps.find_run.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: /tmp/iso_dir
+      - name: Build Answer Floppy, Boot VM in KVM & Capture Desktop Screenshots
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf socat imagemagick dosfstools mtools
+
+          ISO_FILE=$(find /tmp/iso_dir -maxdepth 1 -name "*.iso" | head -n 1)
+          if [ -z "$ISO_FILE" ]; then
+            echo "::error::No .iso file found in /tmp/iso_dir"
+            exit 1
+          fi
+          echo "Testing ISO: $ISO_FILE"
+
+          mkdir -p /tmp/vm /tmp/screenshots
+
+          # Create valid UEFI autounattend.xml with exact Microsoft XML namespaces
+          cat << 'EOF' > /tmp/vm/autounattend.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <unattend xmlns="urn:schemas-microsoft-com:unattend">
+              <settings pass="windowsPE">
+                  <component name="Microsoft-Windows-International-Core-WinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://microsoft.com" xmlns:xsi="http://w3.org">
+                      <SetupUILanguage>
+                          <UILanguage>en-US</UILanguage>
+                      </SetupUILanguage>
+                      <InputLocale>en-US</InputLocale>
+                      <SystemLocale>en-US</SystemLocale>
+                      <UILanguage>en-US</UILanguage>
+                      <UserLocale>en-US</UserLocale>
+                  </component>
+                  <component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://microsoft.com" xmlns:xsi="http://w3.org">
+                      <DiskConfiguration>
+                          <Disk wcm:action="add">
+                              <DiskID>0</DiskID>
+                              <WillWipeDisk>true</WillWipeDisk>
+                              <CreatePartitions>
+                                  <CreatePartition wcm:action="add">
+                                      <Order>1</Order>
+                                      <Type>EFI</Type>
+                                      <Size>100</Size>
+                                  </CreatePartition>
+                                  <CreatePartition wcm:action="add">
+                                      <Order>2</Order>
+                                      <Type>MSR</Type>
+                                      <Size>16</Size>
+                                  </CreatePartition>
+                                  <CreatePartition wcm:action="add">
+                                      <Order>3</Order>
+                                      <Type>Primary</Type>
+                                      <Extend>true</Extend>
+                                  </CreatePartition>
+                              </CreatePartitions>
+                              <ModifyPartitions>
+                                  <ModifyPartition wcm:action="add">
+                                      <Order>1</Order>
+                                      <PartitionID>1</PartitionID>
+                                      <Label>System</Label>
+                                      <Format>FAT32</Format>
+                                  </ModifyPartition>
+                                  <ModifyPartition wcm:action="add">
+                                      <Order>2</Order>
+                                      <PartitionID>3</PartitionID>
+                                      <Label>Windows</Label>
+                                      <Format>NTFS</Format>
+                                      <Letter>C</Letter>
+                                  </ModifyPartition>
+                              </ModifyPartitions>
+                          </Disk>
+                      </DiskConfiguration>
+                      <ImageInstall>
+                          <OSImage>
+                              <InstallFrom>
+                                  <MetaData wcm:action="add">
+                                      <Key>/IMAGE/INDEX</Key>
+                                      <Value>1</Value>
+                                  </MetaData>
+                              </InstallFrom>
+                              <InstallTo>
+                                  <DiskID>0</DiskID>
+                                  <PartitionID>3</PartitionID>
+                              </InstallTo>
+                          </OSImage>
+                      </ImageInstall>
+                      <UserData>
+                          <AcceptEula>true</AcceptEula>
+                          <FullName>TestUser</FullName>
+                          <Organization>TestLab</Organization>
+                      </UserData>
+                  </component>
+              </settings>
+              <settings pass="oobeSystem">
+                  <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://microsoft.com" xmlns:xsi="http://w3.org">
+                      <OOBE>
+                          <HideEULAPage>true</HideEULAPage>
+                          <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
+                          <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+                          <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+                          <ProtectYourPC>3</ProtectYourPC>
+                      </OOBE>
+                      <UserAccounts>
+                          <LocalAccounts>
+                              <LocalAccount wcm:action="add">
+                                  <Password>
+                                      <Value></Value>
+                                      <PlainText>true</PlainText>
+                                  </Password>
+                                  <DisplayName>TestUser</DisplayName>
+                                  <Group>Administrators</Group>
+                                  <Name>TestUser</Name>
+                              </LocalAccount>
+                          </LocalAccounts>
+                      </UserAccounts>
+                      <AutoLogon>
+                          <Password>
+                              <Value></Value>
+                              <PlainText>true</PlainText>
+                          </Password>
+                          <Enabled>true</Enabled>
+                          <LogonCount>1</LogonCount>
+                          <Username>TestUser</Username>
+                      </AutoLogon>
+                  </component>
+              </settings>
+          </unattend>
+          EOF
+
+          # Pack autounattend.xml onto a 1.44MB FAT12 virtual floppy (A:\ takes priority over ISO CD-ROM)
+          mkfs.fat -C /tmp/vm/answer.img 1440 >/dev/null
+          mcopy -i /tmp/vm/answer.img /tmp/vm/autounattend.xml ::autounattend.xml
+
+          # Locate OVMF UEFI firmware files reliably on Ubuntu runner
+          if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
+            OVMF_CODE="/usr/share/OVMF/OVMF_CODE_4M.fd"
+            OVMF_VARS="/usr/share/OVMF/OVMF_VARS_4M.fd"
+          else
+            OVMF_CODE="/usr/share/OVMF/OVMF_CODE.fd"
+            OVMF_VARS="/usr/share/OVMF/OVMF_VARS.fd"
+          fi
+
+          qemu-img create -f qcow2 /tmp/vm/disk.qcow2 32G
+          cp "$OVMF_VARS" /tmp/vm/OVMF_VARS.fd
+
+          sudo chmod 666 /dev/kvm || true
+
+          qemu-system-x86_64 \
+            -enable-kvm \
+            -machine q35,accel=kvm \
+            -cpu host \
+            -smp 4 \
+            -m 6144 \
+            -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
+            -drive if=pflash,format=raw,file=/tmp/vm/OVMF_VARS.fd \
+            -drive file=/tmp/vm/disk.qcow2,format=qcow2,if=ide,index=0,media=disk \
+            -drive file="$ISO_FILE",if=ide,index=2,media=cdrom,readonly=on \
+            -drive file=/tmp/vm/answer.img,format=raw,if=floppy \
+            -boot order=dc \
+            -vga std \
+            -display none \
+            -device usb-ehci \
+            -device usb-tablet \
+            -netdev user,id=net0 \
+            -device e1000e,netdev=net0 \
+            -monitor unix:/tmp/vm/qemu-monitor.sock,server,nowait \
+            -daemonize
+
+          for i in $(seq 1 15); do
+            [ -S /tmp/vm/qemu-monitor.sock ] && break
+            sleep 1
+          done
+
+          send_key() {
+            echo "sendkey $1" | socat - UNIX-CONNECT:/tmp/vm/qemu-monitor.sock >/dev/null || true
+          }
+
+          capture_screen() {
+            local label="$1"
+            local ppm="/tmp/screenshots/${label}.ppm"
+            local png="/tmp/screenshots/${label}.png"
+            echo "screendump $ppm" | socat - UNIX-CONNECT:/tmp/vm/qemu-monitor.sock >/dev/null
+            sleep 2
+            if [ -f "$ppm" ]; then
+              convert "$ppm" "$png"
+              rm -f "$ppm"
+              echo "Captured $png"
+            fi
+          }
+
+          # Bypass UEFI "Press any key to boot from CD or DVD..."
+          echo "Sending boot prompt keypresses..."
+          for i in $(seq 1 10); do
+            send_key "spc"
+            sleep 2
+          done
+
+          capture_screen "01_setup_boot"
+
+          # Wait for unattended setup + AutoLogon desktop preparation while capturing progress every 3 minutes
+          WAIT_MINS="${{ inputs.install_wait_minutes }}"
+          STEPS=$((WAIT_MINS / 3))
+          for s in $(seq 1 "$STEPS"); do
+            sleep 180
+            ELAPSED=$((s * 3))
+            capture_screen "02_progress_${ELAPSED}m"
+          done
+
+          # Nudge display in case screen dimmed and capture final desktop
+          send_key "ctrl"
+          sleep 3
+          capture_screen "03_final_desktop"
+
+          # Shut down VM cleanly
+          echo "quit" | socat - UNIX-CONNECT:/tmp/vm/qemu-monitor.sock >/dev/null || true
+
+      - name: Upload VM Screenshots Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vm-boot-screenshots
+          path: /tmp/screenshots/*.png
+          retention-days: 7
