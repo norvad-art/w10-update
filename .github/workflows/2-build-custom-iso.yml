@@ -20,6 +20,16 @@ on:
         options:
           - esd
           - wim
+      run_debloat:
+        description: "Run disable_telemetry.cmd (Registry Hardening & Service Tweaks)"
+        required: true
+        type: boolean
+        default: true
+      remove_cbs:
+        description: "Remove CBS Packages from remove_components.txt (requires run_debloat)"
+        required: true
+        type: boolean
+        default: true          
 
 permissions:
   actions: read
