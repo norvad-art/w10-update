@@ -124,16 +124,20 @@ jobs:
           $isoName    = if ($debloated -eq "true") { "Win10_IoT_LTSC_Custom.iso" } else { "Win10_IoT_LTSC_Updated_Clean.iso" }
           $outIso     = Join-Path "D:\out" $isoName
 
-          # 1. Compress boot.wim if not already LZX
-          $bootInfo = dism.exe /English /Get-WimInfo /WimFile:"$bootWim" /Index:1
-          if ($bootInfo -notmatch "Compression : LZX") {
-            Write-Host "Compressing boot.wim (max)..."
-            dism.exe /English /Export-Image /SourceImageFile:"$bootWim" /All /DestinationImageFile:"D:\work\boot_max.wim" /Compress:max /CheckIntegrity
-            if ($LASTEXITCODE -ne 0) { throw "Failed to compress boot.wim." }
+          # 1. Compress all indexes of boot.wim (Index 1 = WinPE, Index 2 = Windows Setup) if not already LZX
+          $bootInfo = dism.exe /English /Get-WimInfo /WimFile:"$bootWim"
+          if (($bootInfo -join "`n") -notmatch "Compression : LZX") {
+            Write-Host "Compressing boot.wim indexes (max)..."
+            $bootIndexes = ($bootInfo | Select-String -Pattern "^Index : (\d+)") | ForEach-Object { $_.Matches.Groups[1].Value }
+            foreach ($idx in $bootIndexes) {
+              Write-Host "Exporting boot.wim Index $idx..."
+              dism.exe /English /Export-Image /SourceImageFile:"$bootWim" /SourceIndex:$idx /DestinationImageFile:"D:\work\boot_max.wim" /Compress:max /CheckIntegrity
+              if ($LASTEXITCODE -ne 0) { throw "Failed to compress boot.wim Index $idx." }
+            }
             Move-Item -Path "D:\work\boot_max.wim" -Destination $bootWim -Force
           }
 
-          # 2. Export install image based on selected toggle (ESD vs WIM)
+          # 2. Export install image (Index 1) based on selected toggle (ESD vs WIM)
           if ($format -eq "esd") {
             $destImage = Join-Path $skelDir "sources\install.esd"
             $compType  = "recovery"
@@ -144,8 +148,8 @@ jobs:
             $labelDesc = "WIM (Compress:max)"
           }
 
-          Write-Host "Exporting image as $labelDesc..."
-          dism.exe /English /Export-Image /SourceImageFile:"$modWim" /All /DestinationImageFile:"$destImage" /Compress:$compType /CheckIntegrity
+          Write-Host "Exporting image Index 1 as $labelDesc..."
+          dism.exe /English /Export-Image /SourceImageFile:"$modWim" /SourceIndex:1 /DestinationImageFile:"$destImage" /Compress:$compType /CheckIntegrity
           if ($LASTEXITCODE -ne 0) { throw "Failed to export $destImage." }
 
           # Remove working WIM to free runner disk space before oscdimg
