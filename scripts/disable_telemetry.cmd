@@ -73,61 +73,31 @@ if %errorlevel% neq 0 (
 rem == Offline verification scan to check component store for file corruption ==
 dism /English /scratchdir:temp /Image:mount /Cleanup-Image /ScanHealth
 
-rem == Strip deep Windows components via MSMG ToolkitHelper ==
-set "TH=%~dp0ToolkitHelper.exe"
-if exist "%TH%" (
-    "%TH%" "%CD%\mount" Asimov
-    "%TH%" "%CD%\mount" CEIP_SQM
-    "%TH%" "%CD%\mount" ErrorReporting
-    "%TH%" "%CD%\mount" InsiderHub
-    "%TH%" "%CD%\mount" KernelDebugging
-    "%TH%" "%CD%\mount" ReliabilityAnalysis
-    "%TH%" "%CD%\mount" Troubleshooting
-    "%TH%" "%CD%\mount" AssignedAccess
-    "%TH%" "%CD%\mount" AzureAD
-    "%TH%" "%CD%\mount" BranchCacheClient
-    "%TH%" "%CD%\mount" CloudID
-    "%TH%" "%CD%\mount" DeviceLockdown
-    "%TH%" "%CD%\mount" EnterpriseDataProtection
-    "%TH%" "%CD%\mount" FileServerResourceManager
-    "%TH%" "%CD%\mount" FolderRedirection
-    "%TH%" "%CD%\mount" IIS
-    "%TH%" "%CD%\mount" LAPS
-    "%TH%" "%CD%\mount" MSMQ
-    "%TH%" "%CD%\mount" MultiPointConnector
-    "%TH%" "%CD%\mount" RightsManagement
-    "%TH%" "%CD%\mount" SharedPC
-    "%TH%" "%CD%\mount" WorkFoldersClient
-    "%TH%" "%CD%\mount" BingSearch
-    "%TH%" "%CD%\mount" CallingShellApp
-    "%TH%" "%CD%\mount" Copilot
-    "%TH%" "%CD%\mount" EyeControl
-    "%TH%" "%CD%\mount" InternetExplorer
-    "%TH%" "%CD%\mount" MixedReality
-    "%TH%" "%CD%\mount" RetailDemoContent
-    "%TH%" "%CD%\mount" SkypeORTC
-    "%TH%" "%CD%\mount" SmartScreen
-    "%TH%" "%CD%\mount" TargetedContent32
-    "%TH%" "%CD%\mount" WalletService
-    "%TH%" "%CD%\mount" XboxApp
-    "%TH%" "%CD%\mount" XboxGameCallableUI
-    "%TH%" "%CD%\mount" ActiveXInstaller
-    "%TH%" "%CD%\mount" AllJoynRouter
-    "%TH%" "%CD%\mount" ClipboardUserService
-    "%TH%" "%CD%\mount" HomeGroup
-    "%TH%" "%CD%\mount" LocationService
-    "%TH%" "%CD%\mount" MapControl
-    "%TH%" "%CD%\mount" MessagingService
-    "%TH%" "%CD%\mount" NaturalAuthentication
-    "%TH%" "%CD%\mount" NTVDM
-    "%TH%" "%CD%\mount" RemoteAssistance
-    "%TH%" "%CD%\mount" RemoteRegistry
-    "%TH%" "%CD%\mount" RPCLocator
-    "%TH%" "%CD%\mount" SimpleTCPIP
-    "%TH%" "%CD%\mount" WindowsHelp
-    "%TH%" "%CD%\mount" WMPNetworkSharing
-) else (
-    echo [WARN] ToolkitHelper.exe not found at "%TH%", skipping component removal.
+rem == Unlock & remove locked CBS packages natively via PowerShell + DISM ==
+set "WPR_LIST=%~dp0remove_components.txt"
+if exist "%WPR_LIST%" (
+    reg load HKLM\WIM_CBS_SOFT "mount\Windows\System32\config\SOFTWARE" >nul
+    powershell -NoProfile -Command ^
+        "$patterns = Get-Content '%WPR_LIST%' | ForEach-Object { $_.Trim() } | Where-Object { $_ -and -not $_.StartsWith(';') -and -not $_.StartsWith('#') };" ^
+        "$base = 'HKLM:\WIM_CBS_SOFT\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages';" ^
+        "$matched = @();" ^
+        "Get-ChildItem $base | ForEach-Object {" ^
+        "  $pkg = $_.PSChildName; $short = ($pkg -split '~')[0];" ^
+        "  if ($patterns | Where-Object { $short -ieq $_ -or $short -ilike '$_-*' }) {" ^
+        "    Write-Host '[UNLOCK]' $pkg;" ^
+        "    Set-ItemProperty $_.PSPath -Name Visibility -Value 1 -Type DWord -ErrorAction SilentlyContinue;" ^
+        "    Remove-Item ($_.PSPath + '\Owners') -Recurse -Force -ErrorAction SilentlyContinue;" ^
+        "    $matched += '/PackageName:' + $pkg;" ^
+        "  }" ^
+        "};" ^
+        "$matched | Set-Content 'temp\matched_pkgs.txt'"
+    reg unload HKLM\WIM_CBS_SOFT >nul
+
+    if exist "temp\matched_pkgs.txt" (
+        for /f "usebackq tokens=*" %%P in ("temp\matched_pkgs.txt") do (
+            dism /English /scratchdir:temp /image:mount /Remove-Package %%P
+        )
+    )
 )
 
 rem == Load SOFTWARE registry hive ==
@@ -152,17 +122,17 @@ reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\WindowsCopilot" /v "AllowWindo
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\WindowsCopilot" /v "TurnOffWindowsCopilot" /t REG_DWORD /d "1" /f
 
 rem == Disable CEIP ==
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\System" /v "EnableSmartScreen" /t REG_DWORD /d "0" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\DataCollection" /v "MaxTelemetryAllowed" /t REG_DWORD /d "0" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\AppV\CEIP" /v "CEIPEnable" /t REG_DWORD /d "0" /f
 
 rem == Keep Windows Defender AV enabled, disable cloud telemetry, sample submission & MRT reporting ==
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows Defender\Reporting" /v "WppTracingLevel" /t REG_DWORD /d "0" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows Defender\Reporting" /v "DisableGenericRePorts" /t REG_DWORD /d "1" /f
+reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows Defender\Reporting" /v "DisableEnhancedNotifications" /t REG_DWORD /d "1" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows Defender\Spynet" /v "LocalSettingOverrideSpynetReporting" /t REG_DWORD /d "1" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows Defender\Spynet" /v "SubmitSamplesConsent" /t REG_DWORD /d "2" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows Defender\Spynet" /v "SpynetReporting" /t REG_DWORD /d "0" /f
-reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows Defender\Spynet" /v "DisableBlockAtFirstSeen" /t REG_DWORD /d "1" /f
+reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows Defender\Spynet" /v "DisableBlockAtFirstSight" /t REG_DWORD /d "1" /f
 reg add "HKLM\SOFTHIVE\Microsoft\Windows\CurrentVersion\WINEVT\Channels\Microsoft-Windows-Windows Defender/Operational" /v "Enabled" /t REG_DWORD /d "0" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\MRT" /v "DontReportInfectionInformation" /t REG_DWORD /d "1" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\MRT" /v "DontOfferThroughWUAU" /t REG_DWORD /d "1" /f
@@ -277,7 +247,6 @@ reg add "HKLM\SOFTHIVE\Policies\Microsoft\Clipboard" /v "EnableCloudClipboard" /
 
 rem == Disable Explorer telemetry, advertising info, recent documents and app tracking ==
 reg add "HKLM\SOFTHIVE\Microsoft\Windows\CurrentVersion\AdvertisingInfo" /v "Enabled" /t REG_DWORD /d "0" /f
-reg add "HKLM\SOFTHIVE\Microsoft\Windows\CurrentVersion\RunOnce" /v "HttpAcceptLanguageOptOut" /t REG_SZ /d "reg add \"HKCU\Control Panel\International\User Profile\" /v \"HttpAcceptLanguageOptOut\" /t REG_DWORD /d \"1\" /f" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\AdvertisingInfo" /v "DisabledByGroupPolicy" /t REG_DWORD /d "1" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\CDP" /v "AllowCDP" /t REG_DWORD /d "0" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\System" /v "EnableCdp" /t REG_DWORD /d "0" /f
@@ -295,11 +264,13 @@ reg add "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Image File Execution 
 reg add "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\DeviceCensus.exe" /v "Debugger" /t REG_SZ /d "%SystemRoot%\System32\cmd.exe /c exit" /f
 reg add "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\GameBarPresenceWriter.exe" /v "Debugger" /t REG_SZ /d "%SystemRoot%\System32\cmd.exe /c exit" /f
 reg add "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\mobsync.exe" /v "Debugger" /t REG_SZ /d "%SystemRoot%\System32\cmd.exe /c exit" /f
-reg add "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\sdiagnhost.exe" /v "Debugger" /t REG_SZ /d "%SystemRoot%\System32\cmd.exe /c exit" /f
 reg add "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\smartscreen.exe" /v "Debugger" /t REG_SZ /d "%SystemRoot%\System32\cmd.exe /c exit" /f
 reg add "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsqmcons.exe" /v "Debugger" /t REG_SZ /d "%SystemRoot%\System32\cmd.exe /c exit" /f
 reg add "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\WerFault.exe" /v "Debugger" /t REG_SZ /d "%SystemRoot%\System32\cmd.exe /c exit" /f
 reg add "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\WerFaultSecure.exe" /v "Debugger" /t REG_SZ /d "%SystemRoot%\System32\cmd.exe /c exit" /f
+rem == Block new Defender AI Platform & Session Helper binaries ==
+reg add "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\DefenderAiPlatformHost.exe" /v "Debugger" /t REG_SZ /d "%SystemRoot%\System32\cmd.exe /c exit" /f
+reg add "HKLM\SOFTHIVE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\DefenderSessionHelper.exe" /v "Debugger" /t REG_SZ /d "%SystemRoot%\System32\cmd.exe /c exit" /f
 
 rem == Disable Windows Spotlight & cloud content ==
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\CloudContent" /v "DisableWindowsSpotlightFeatures" /t REG_DWORD /d "1" /f
@@ -329,6 +300,7 @@ rem == Disable location and sensors ==
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\LocationAndSensors" /v "DisableLocation" /t REG_DWORD /d "1" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\LocationAndSensors" /v "DisableLocationScripting" /t REG_DWORD /d "1" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\LocationAndSensors" /v "DisableSensors" /t REG_DWORD /d "1" /f
+reg add "HKLM\SOFTHIVE\Microsoft\Windows\CurrentVersion\Policies\Explorer" /v "SettingsPageVisibility" /t REG_SZ /d "hide:privacy-location;privacy-speechtyping;privacy-phonecalls;privacy-callhistory" /f
 
 rem == Block applications from polling/connecting to Windows Push Notification Service (WNS) ==
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\CurrentVersion\PushNotifications" /v "NoCloudApplicationNotification" /t REG_DWORD /d "1" /f
@@ -405,8 +377,21 @@ reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\GameDVR" /v "AllowGameDVR" /t 
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\GameDVR" /v "AppCaptureEnabled" /t REG_DWORD /d "0" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\GameDVR" /v "AllowGameBar" /t REG_DWORD /d "0" /f
 
+rem == Silence "You'll need a new app to open this ms-gamingoverlay" popups globally ==
+reg add "HKLM\SOFTHIVE\Classes\ms-gamingoverlay" /ve /t REG_SZ /d "URL:ms-gamingoverlay" /f
+reg add "HKLM\SOFTHIVE\Classes\ms-gamingoverlay" /v "URL Protocol" /t REG_SZ /d "" /f
+reg add "HKLM\SOFTHIVE\Classes\ms-gamingoverlay\shell\open\command" /ve /t REG_SZ /d "\"%SystemRoot%\System32\systray.exe\"" /f
+reg add "HKLM\SOFTHIVE\Classes\ms-gamebar" /ve /t REG_SZ /d "URL:ms-gamebar" /f
+reg add "HKLM\SOFTHIVE\Classes\ms-gamebar" /v "URL Protocol" /t REG_SZ /d "" /f
+reg add "HKLM\SOFTHIVE\Classes\ms-gamebar\shell\open\command" /ve /t REG_SZ /d "\"%SystemRoot%\System32\systray.exe\"" /f
+
+rem == Set common text, log, and code extensions to "Index Properties Only" (saves SearchProtocolHost disk I/O) ==
+for %%E in (.txt .log .ini .cfg .conf .xml .json .yaml .yml .csv .md .ps1 .cmd .bat .vbs .js .ts .c .h .cpp .hpp .py .pory .inc .s .asm .html .htm .css) do (
+    reg delete "HKLM\SOFTHIVE\Classes\%%E\PersistentHandler" /f >nul 2>&1
+)
 rem == Hide Hibernate option, Disable A/B test,  disable tamper protection, disable cloud font download ==
-reg add "HKLM\SOFTHIVE\Microsoft\Windows Defender\Features" /v "TamperProtection" /t REG_DWORD /d "0" /f
+reg add "HKLM\SOFTHIVE\Microsoft\Windows Defender\Features" /v "TamperProtection" /t REG_DWORD /d "4" /f
+reg add "HKLM\SOFTHIVE\Microsoft\Windows Defender\Features" /v "TamperProtectionSource" /t REG_DWORD /d "2" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\PreviewBuilds" /v "AllowExperimentation" /t REG_DWORD /d "0" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\System" /v "EnableFontProviders" /t REG_DWORD /d "0" /f
 
@@ -414,7 +399,9 @@ rem ==  Disable "Tailored Experiences" & Diagnostic Data Viewer ==
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\DataCollection" /v "DisableDiagnosticDataViewer" /t REG_DWORD /d "1" /f
 reg add "HKLM\SOFTHIVE\Policies\Microsoft\Windows\CloudContent" /v "DisableTailoredExperiencesWithDiagnosticData" /t REG_DWORD /d "1" /f
 
-
+rem == Hide 3D Objects folder from This PC ==
+reg delete "HKLM\SOFTHIVE\Microsoft\Windows\CurrentVersion\Explorer\MyComputer\NameSpace\{0DB7E03F-FC29-4DC6-9020-FF41B59E513A}" /f
+reg delete "HKLM\SOFTHIVE\Wow6432Node\Microsoft\Windows\CurrentVersion\Explorer\MyComputer\NameSpace\{0DB7E03F-FC29-4DC6-9020-FF41B59E513A}" /f
 
 reg unload HKLM\SOFTHIVE
 
@@ -425,7 +412,7 @@ rem == Configure NCSI to use Debian HTTP probe & OpenDNS DNS probe, and disable 
 reg add "HKLM\SYSHIVE\ControlSet001\Services\NlaSvc\Parameters\Internet" /v "ActiveWebProbeHost" /t REG_SZ /d "network-test.debian.org" /f
 reg add "HKLM\SYSHIVE\ControlSet001\Services\NlaSvc\Parameters\Internet" /v "ActiveWebProbePath" /t REG_SZ /d "nm" /f
 reg add "HKLM\SYSHIVE\ControlSet001\Services\NlaSvc\Parameters\Internet" /v "ActiveWebProbeContent" /t REG_SZ /d "NetworkManager is online" /f
-reg add "HKLM\SYSHIVE\ControlSet001\Services\NlaSvc\Parameters\Internet" /v "ActiveDnsProbeHost" /t REG_SZ /d "opendns.com" /f
+reg add "HKLM\SYSHIVE\ControlSet001\Services\NlaSvc\Parameters\Internet" /v "ActiveDnsProbeHost" /t REG_SZ /d "dns.quad9.net" /f
 reg add "HKLM\SYSHIVE\ControlSet001\Services\NlaSvc\Parameters\Internet" /v "ActiveDnsProbeContent" /t REG_SZ /d "208.67.222.222" /f
 reg add "HKLM\SYSHIVE\ControlSet001\Services\NlaSvc\Parameters\Internet" /v "DisablePassivePolling" /t REG_DWORD /d "1" /f
 
@@ -477,7 +464,7 @@ rem == Extras ==
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\AJRouter" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\RemoteRegistry" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\SEMgrSvc" /f
-reg delete "HKLM\SYSHIVE\ControlSet001\Services\TroubleshootingSvc" /f
+reg add "HKLM\SYSHIVE\ControlSet001\Services\TroubleshootingSvc" /v "Start" /t REG_DWORD /d "3" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\WMPNetworkSvc" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Services\RpcLocator" /f
 
@@ -500,6 +487,28 @@ reg delete "HKLM\SYSHIVE\ControlSet001\Control\WMI\Autologger\LwtNetLog" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Control\WMI\Autologger\SQMLogger" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Control\WMI\Autologger\WdiContextLog" /f
 reg delete "HKLM\SYSHIVE\ControlSet001\Control\WMI\Autologger\WFP-IPsec Trace" /f
+
+rem == Set non-critical boot services to Automatic (Delayed Start) for faster HDD cold boots ==
+
+rem 1. Print Spooler (keeps Microsoft Print to PDF & printing ready without boot I/O)
+reg add "HKLM\SYSHIVE\ControlSet001\Services\Spooler" /v "Start" /t REG_DWORD /d "2" /f
+reg add "HKLM\SYSHIVE\ControlSet001\Services\Spooler" /v "DelayedAutostart" /t REG_DWORD /d "1" /f
+
+rem 3. Cryptographic Services / Shell Hardware Detection (safe to delay slightly; USB autoplay waits ~1-2 min after cold boot)
+reg add "HKLM\SYSHIVE\ControlSet001\Services\ShellHWDetection" /v "Start" /t REG_DWORD /d "2" /f
+reg add "HKLM\SYSHIVE\ControlSet001\Services\ShellHWDetection" /v "DelayedAutostart" /t REG_DWORD /d "1" /f
+
+rem 4. Font Cache Service (stops heavy font scanning from competing with desktop load on HDD)
+reg add "HKLM\SYSHIVE\ControlSet001\Services\FontCache" /v "Start" /t REG_DWORD /d "2" /f
+reg add "HKLM\SYSHIVE\ControlSet001\Services\FontCache" /v "DelayedAutostart" /t REG_DWORD /d "1" /f
+
+rem == Disable NTFS 8.3 short name creation (reduces HDD disk writes during & after setup) ==
+reg add "HKLM\SYSHIVE\ControlSet001\Control\FileSystem" /v "NtfsDisable8dot3NameCreation" /t REG_DWORD /d "1" /f
+
+rem == Disable Remote Desktop Services ==
+reg add "HKLM\SYSHIVE\ControlSet001\Services\TermService" /v "Start" /t REG_DWORD /d "4" /f
+reg add "HKLM\SYSHIVE\ControlSet001\Services\SessionEnv" /v "Start" /t REG_DWORD /d "4" /f
+reg add "HKLM\SYSHIVE\ControlSet001\Services\UmRdpService" /v "Start" /t REG_DWORD /d "4" /f
 
 reg unload HKLM\SYSHIVE
 
@@ -554,7 +563,6 @@ reg add "HKLM\NTUSER\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer
 
 rem == Disable Windows telemetry, diagnostics, and feedback ==
 reg add "HKLM\NTUSER\SOFTWARE\Policies\Microsoft\Windows\CloudContent" /v "DisableTailoredExperiencesWithDiagnosticData" /t REG_DWORD /d "1" /f
-reg add "HKLM\NTUSER\SOFTWARE\Microsoft\Windows\CurrentVersion\Diagnostics\DiagTrack" /v "AllowTelemetry" /t REG_DWORD /d "0" /f
 reg add "HKLM\NTUSER\SOFTWARE\Microsoft\Windows\CurrentVersion\Privacy" /v "TailoredExperiencesWithDiagnosticDataEnabled" /t REG_DWORD /d "0" /f
 reg add "HKLM\NTUSER\SOFTWARE\Microsoft\Siuf\Rules" /v "NumberOfSIUFInPeriod" /t REG_DWORD /d "0" /f
 reg add "HKLM\NTUSER\SOFTWARE\Microsoft\Siuf\Rules" /v "PeriodInNanoSeconds" /t REG_DWORD /d "0" /f
@@ -578,6 +586,10 @@ reg add "HKLM\NTUSER\SYSTEM\GameConfigStore" /v "GameDVR_Enabled" /t REG_DWORD /
 reg add "HKLM\NTUSER\SOFTWARE\Microsoft\GameBar" /v "ShowStartupPanel" /t REG_DWORD /d "0" /f
 reg add "HKLM\NTUSER\SOFTWARE\Microsoft\GameBar" /v "GamePanelStartupTipIndex" /t REG_DWORD /d "3" /f
 reg add "HKLM\NTUSER\SOFTWARE\Microsoft\Windows\CurrentVersion\GameDVR" /v "AppCaptureEnabled" /t REG_DWORD /d "0" /f
+
+rem == Disable sharing Lang with browser ==
+reg add "HKLM\NTUSER\Control Panel\International\User Profile" /v "HttpAcceptLanguageOptOut" /t REG_DWORD /d "1" /f
+
 
 reg unload HKLM\NTUSER
 rem == done disabling telemetry ==
