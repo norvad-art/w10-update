@@ -159,7 +159,7 @@ jobs:
           $efisys   = Join-Path $skelDir "efi\microsoft\boot\efisys.bin"
 
           Write-Host "Building bootable ISO with oscdimg.exe..."
-          $cmdLine = "`"$oscdimg`" -m -o -u2 -udfver102 -l`"CCCOMA_X64FRE_EN-US_DV9`" -bootdata:2#p0,e,b`"$etfsboot`"#pEF,e,b`"$efisys`" `"$skelDir`" `"$outIso`""
+          $cmdLine = "`"`"$oscdimg`" -m -o -u2 -udfver102 -l`"CCCOMA_X64FRE_EN-US_DV9`" -bootdata:2#p0,e,b`"$etfsboot`"#pEF,e,b`"$efisys`" `"$skelDir`" `"$outIso`"`""
           cmd.exe /c $cmdLine
           if ($LASTEXITCODE -ne 0) { throw "oscdimg.exe failed with exit code $LASTEXITCODE." }
 
