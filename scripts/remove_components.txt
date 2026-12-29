@@ -4,6 +4,9 @@ Microsoft-Windows-WMPNetworkSharingService-Opt-WOW64-Package
 Microsoft-Windows-WMPNetworkSharingService-Package
 Microsoft-Windows-WMPNetworkSharingService-WOW64-Package
 
+; Windows Copilot
+Microsoft-Copilot-Package
+
 ; Simple TCP/IP Services (2)
 Microsoft-Windows-SimpleTCP-Opt-Package
 Microsoft-Windows-SimpleTCP-Package
