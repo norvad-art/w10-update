@@ -35,8 +35,8 @@ jobs:
       - name: Verify required scripts exist
         run: |
           for f in scripts/autounattend.xml scripts/audit.ps1; do
-            if [ ! -f "\$f" ]; then
-              echo "::error::Missing required file: \$f"
+            if [ ! -f "$f" ]; then
+              echo "::error::Missing required file: $f"
               exit 1
             fi
           done
@@ -44,41 +44,41 @@ jobs:
       - name: Find latest Workflow 2 Run ID & Artifact Name
         id: find_run
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          INPUT_RUN_ID="\${{ inputs.run_id }}"
-          INPUT_RUN_ID="\${INPUT_RUN_ID// /}"
+          INPUT_RUN_ID="${{ inputs.run_id }}"
+          INPUT_RUN_ID="${INPUT_RUN_ID// /}"
 
-          if [ -n "\$INPUT_RUN_ID" ]; then
-            RUN_ID="\$INPUT_RUN_ID"
-            echo "Using provided Run ID: \$RUN_ID"
+          if [ -n "$INPUT_RUN_ID" ]; then
+            RUN_ID="$INPUT_RUN_ID"
+            echo "Using provided Run ID: $RUN_ID"
           else
             echo "Fetching latest successful run of '2-build-custom-iso.yml'..."
-            RUN_ID=\$(gh run list --repo "\${{ github.repository }}" --workflow="2-build-custom-iso.yml" --status=success --limit=1 --json databaseId --jq ".[0].databaseId")
-            if [ -z "\(RUN_ID" ] \vert{}\vert{} [ "\)RUN_ID" == "null" ]; then
+            RUN_ID=$(gh run list --repo "${{ github.repository }}" --workflow="2-build-custom-iso.yml" --status=success --limit=1 --json databaseId --jq ".[0].databaseId")
+            if [ -z "$RUN_ID" ] || [ "$RUN_ID" == "null" ]; then
               echo "::error::No successful run of '2-build-custom-iso.yml' found! Run Workflow 2 first."
               exit 1
             fi
-            echo "Found latest Run ID: \$RUN_ID"
+            echo "Found latest Run ID: $RUN_ID"
           fi
 
-          ARTIFACT_NAME=\$(gh api "repos/ github.repository /actions/runs/RUN_ID/artifacts" --jq '.artifacts[] | select(.name | endswith("-ISO")) | .name' | head -n 1)
-          if [ -z "\$ARTIFACT_NAME" ]; then
-            echo "::error::No ISO artifact found on Run ID \$RUN_ID."
+          ARTIFACT_NAME=$(gh api "repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[] | select(.name | endswith("-ISO")) | .name' | head -n 1)
+          if [ -z "$ARTIFACT_NAME" ]; then
+            echo "::error::No ISO artifact found on Run ID $RUN_ID."
             exit 1
           fi
 
-          echo "run_id=\(RUN_ID" >> "\)GITHUB_OUTPUT"
-          echo "artifact_name=\(ARTIFACT_NAME" >> "\)GITHUB_OUTPUT"
-          echo "Detected artifact: \$ARTIFACT_NAME"
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
+          echo "Detected artifact: $ARTIFACT_NAME"
 
       - name: Download ISO Artifact from Workflow 2
         uses: actions/download-artifact@v4
         with:
-          name: \${{ steps.find_run.outputs.artifact_name }}
-          run-id: \${{ steps.find_run.outputs.run_id }}
-          github-token: \${{ github.token }}
+          name: ${{ steps.find_run.outputs.artifact_name }}
+          run-id: ${{ steps.find_run.outputs.run_id }}
+          github-token: ${{ github.token }}
           path: /tmp/iso_dir
 
       - name: Patch Real autounattend.xml, Pack audit.ps1 & Boot VM in KVM
@@ -87,12 +87,12 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf socat imagemagick dosfstools mtools python3 ntfs-3g
 
-          ISO_FILE=\$(find /tmp/iso_dir -maxdepth 1 -name "*.iso" | head -n 1)
-          if [ -z "\$ISO_FILE" ]; then
+          ISO_FILE=$(find /tmp/iso_dir -maxdepth 1 -name "*.iso" | head -n 1)
+          if [ -z "$ISO_FILE" ]; then
             echo "::error::No .iso file found in /tmp/iso_dir"
             exit 1
           fi
-          echo "Testing ISO: \$ISO_FILE"
+          echo "Testing ISO: $ISO_FILE"
 
           mkdir -p /tmp/vm /tmp/screenshots /tmp/audit_logs
 
@@ -215,7 +215,7 @@ jobs:
           fi
 
           qemu-img create -f qcow2 /tmp/vm/disk.qcow2 32G
-          cp "\$OVMF_VARS" /tmp/vm/OVMF_VARS.fd
+          cp "$OVMF_VARS" /tmp/vm/OVMF_VARS.fd
           sudo chmod 666 /dev/kvm || true
 
           qemu-system-x86_64 \
@@ -224,10 +224,10 @@ jobs:
             -cpu host \
             -smp 4 \
             -m 6144 \
-            -drive if=pflash,format=raw,readonly=on,file="\$OVMF_CODE" \
+            -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
             -drive if=pflash,format=raw,file=/tmp/vm/OVMF_VARS.fd \
             -drive file=/tmp/vm/disk.qcow2,format=qcow2,if=ide,index=0,media=disk \
-            -drive file="\$ISO_FILE",if=ide,index=2,media=cdrom,readonly=on \
+            -drive file="$ISO_FILE",if=ide,index=2,media=cdrom,readonly=on \
             -drive file=/tmp/vm/answer.img,format=raw,if=floppy \
             -boot order=dc \
             -vga std \
@@ -239,42 +239,42 @@ jobs:
             -monitor unix:/tmp/vm/qemu-monitor.sock,server,nowait \
             -daemonize
 
-          for i in \$(seq 1 15); do
+          for i in $(seq 1 15); do
             [ -S /tmp/vm/qemu-monitor.sock ] && break
             sleep 1
           done
 
           send_key() {
-            echo "sendkey \$1" | socat - UNIX-CONNECT:/tmp/vm/qemu-monitor.sock >/dev/null || true
+            echo "sendkey $1" | socat - UNIX-CONNECT:/tmp/vm/qemu-monitor.sock >/dev/null || true
           }
 
           capture_screen() {
-            local label="\$1"
-            local ppm="/tmp/screenshots/\${label}.ppm"
-            local png="/tmp/screenshots/\${label}.png"
-            echo "screendump \$ppm" | socat - UNIX-CONNECT:/tmp/vm/qemu-monitor.sock >/dev/null
+            local label="$1"
+            local ppm="/tmp/screenshots/${label}.ppm"
+            local png="/tmp/screenshots/${label}.png"
+            echo "screendump $ppm" | socat - UNIX-CONNECT:/tmp/vm/qemu-monitor.sock >/dev/null
             sleep 2
-            if [ -f "\$ppm" ]; then
-              convert "ppm" "png"
-              rm -f "\$ppm"
-              echo "Captured \$png"
+            if [ -f "$ppm" ]; then
+              convert "$ppm" "$png"
+              rm -f "$ppm"
+              echo "Captured $png"
             fi
           }
 
           echo "Sending boot prompt keypresses..."
-          for i in \$(seq 1 10); do
+          for i in $(seq 1 10); do
             send_key "spc"
             sleep 2
           done
 
           capture_screen "01_setup_boot"
 
-          WAIT_MINS="\${{ inputs.install_wait_minutes }}"
-          STEPS=\$((WAIT_MINS / 3))
-          for s in (seq 1 "STEPS"); do
+          WAIT_MINS="${{ inputs.install_wait_minutes }}"
+          STEPS=$((WAIT_MINS / 3))
+          for s in $(seq 1 "$STEPS"); do
             sleep 180
-            ELAPSED=\$((s * 3))
-            capture_screen "02_progress_\${ELAPSED}m"
+            ELAPSED=$((s * 3))
+            capture_screen "02_progress_${ELAPSED}m"
           done
 
           send_key "ctrl"
@@ -291,6 +291,8 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-utils ntfs-3g
           sudo modprobe nbd max_part=8
           sudo qemu-nbd --connect=/dev/nbd0 /tmp/vm/disk.qcow2
           sleep 2
@@ -298,8 +300,8 @@ jobs:
           mkdir -p /tmp/vm_mnt /tmp/audit_logs
           if sudo mount -t ntfs-3g -o ro /dev/nbd0p3 /tmp/vm_mnt; then
             for log in Specialize.log DefaultUser.log FirstLogon.log AuditReport.txt; do
-              if [ -f "/tmp/vm_mnt/Windows/Setup/Scripts/\$log" ]; then
-                sudo cp "/tmp/vm_mnt/Windows/Setup/Scripts/\(log" "/tmp/audit_logs/\)log"
+              if [ -f "/tmp/vm_mnt/Windows/Setup/Scripts/$log" ]; then
+                sudo cp "/tmp/vm_mnt/Windows/Setup/Scripts/$log" "/tmp/audit_logs/$log"
               fi
             done
             if [ -f "/tmp/vm_mnt/Users/TestUser/AppData/Local/Temp/UserOnce.log" ]; then
@@ -313,9 +315,9 @@ jobs:
           sudo qemu-nbd --disconnect /dev/nbd0 >/dev/null || true
 
           if [ -f /tmp/audit_logs/AuditReport.txt ]; then
-            echo "### Post-Install VM Audit Report" >> "\$GITHUB_STEP_SUMMARY"
-            echo '```text' >> "\$GITHUB_STEP_SUMMARY"
-            cat /tmp/audit_logs/AuditReport.txt >> "\$GITHUB_STEP_SUMMARY"
+            echo "### Post-Install VM Audit Report" >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            cat /tmp/audit_logs/AuditReport.txt >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
             cat /tmp/audit_logs/AuditReport.txt
           else
