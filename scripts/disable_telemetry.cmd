@@ -36,7 +36,7 @@ if %errorlevel% neq 0 (
     if "%~1"=="" (
         powershell -NoProfile -ExecutionPolicy Bypass -Command "& $env:_ELEV_TI -FilePath $env:_ELEV_SCRIPT -WorkingDirectory $env:_ELEV_DIR -Hidden -Wait -PassThru"
     ) else (
-        powershell -NoProfile -ExecutionPolicy Bypass -Command "& $env:_ELEV_TI -FilePath $env:_ELEV_SCRIPT -Arguments ('\"' + $env:_ELEV_ARG + '\"') -WorkingDirectory $env:_ELEV_DIR -Hidden -Wait -PassThru"
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "& $env:_ELEV_TI -FilePath $env:_ELEV_SCRIPT -Arguments $env:_ELEV_ARG -WorkingDirectory $env:_ELEV_DIR -Hidden -Wait -PassThru"
     )
     exit /b !errorlevel!
 )
