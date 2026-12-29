@@ -29,175 +29,183 @@ jobs:
     timeout-minutes: 90
 
     steps:
+      - name: Checkout repository scripts
+        uses: actions/checkout@v4
+
+      - name: Verify required scripts exist
+        run: |
+          for f in scripts/autounattend.xml scripts/audit.ps1; do
+            if [ ! -f "\$f" ]; then
+              echo "::error::Missing required file: \$f"
+              exit 1
+            fi
+          done
+
       - name: Find latest Workflow 2 Run ID & Artifact Name
         id: find_run
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: \${{ github.token }}
         run: |
           set -euo pipefail
-          INPUT_RUN_ID="${{ inputs.run_id }}"
-          INPUT_RUN_ID="${INPUT_RUN_ID// /}"
+          INPUT_RUN_ID="\${{ inputs.run_id }}"
+          INPUT_RUN_ID="\${INPUT_RUN_ID// /}"
 
-          if [ -n "$INPUT_RUN_ID" ]; then
-            RUN_ID="$INPUT_RUN_ID"
-            echo "Using provided Run ID: $RUN_ID"
+          if [ -n "\$INPUT_RUN_ID" ]; then
+            RUN_ID="\$INPUT_RUN_ID"
+            echo "Using provided Run ID: \$RUN_ID"
           else
             echo "Fetching latest successful run of '2-build-custom-iso.yml'..."
-            RUN_ID=$(gh run list --repo "${{ github.repository }}" --workflow="2-build-custom-iso.yml" --status=success --limit=1 --json databaseId --jq ".[0].databaseId")
-            if [ -z "$RUN_ID" ] || [ "$RUN_ID" == "null" ]; then
+            RUN_ID=\$(gh run list --repo "\${{ github.repository }}" --workflow="2-build-custom-iso.yml" --status=success --limit=1 --json databaseId --jq ".[0].databaseId")
+            if [ -z "\(RUN_ID" ] \vert{}\vert{} [ "\)RUN_ID" == "null" ]; then
               echo "::error::No successful run of '2-build-custom-iso.yml' found! Run Workflow 2 first."
               exit 1
             fi
-            echo "Found latest Run ID: $RUN_ID"
+            echo "Found latest Run ID: \$RUN_ID"
           fi
 
-          ARTIFACT_NAME=$(gh api "repos/${{ github.repository }}/actions/runs/$RUN_ID/artifacts" --jq '.artifacts[] | select(.name | endswith("-ISO")) | .name' | head -n 1)
-          if [ -z "$ARTIFACT_NAME" ]; then
-            echo "::error::No ISO artifact found on Run ID $RUN_ID."
+          ARTIFACT_NAME=\$(gh api "repos/ github.repository /actions/runs/RUN_ID/artifacts" --jq '.artifacts[] | select(.name | endswith("-ISO")) | .name' | head -n 1)
+          if [ -z "\$ARTIFACT_NAME" ]; then
+            echo "::error::No ISO artifact found on Run ID \$RUN_ID."
             exit 1
           fi
 
-          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
-          echo "artifact_name=$ARTIFACT_NAME" >> "$GITHUB_OUTPUT"
-          echo "Detected artifact: $ARTIFACT_NAME"
+          echo "run_id=\(RUN_ID" >> "\)GITHUB_OUTPUT"
+          echo "artifact_name=\(ARTIFACT_NAME" >> "\)GITHUB_OUTPUT"
+          echo "Detected artifact: \$ARTIFACT_NAME"
 
       - name: Download ISO Artifact from Workflow 2
         uses: actions/download-artifact@v4
         with:
-          name: ${{ steps.find_run.outputs.artifact_name }}
-          run-id: ${{ steps.find_run.outputs.run_id }}
-          github-token: ${{ github.token }}
+          name: \${{ steps.find_run.outputs.artifact_name }}
+          run-id: \${{ steps.find_run.outputs.run_id }}
+          github-token: \${{ github.token }}
           path: /tmp/iso_dir
-      - name: Build Answer Floppy, Boot VM in KVM & Capture Desktop Screenshots
+
+      - name: Patch Real autounattend.xml, Pack audit.ps1 & Boot VM in KVM
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf socat imagemagick dosfstools mtools
+          sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf socat imagemagick dosfstools mtools python3 ntfs-3g
 
-          ISO_FILE=$(find /tmp/iso_dir -maxdepth 1 -name "*.iso" | head -n 1)
-          if [ -z "$ISO_FILE" ]; then
+          ISO_FILE=\$(find /tmp/iso_dir -maxdepth 1 -name "*.iso" | head -n 1)
+          if [ -z "\$ISO_FILE" ]; then
             echo "::error::No .iso file found in /tmp/iso_dir"
             exit 1
           fi
-          echo "Testing ISO: $ISO_FILE"
+          echo "Testing ISO: \$ISO_FILE"
 
-          mkdir -p /tmp/vm /tmp/screenshots
+          mkdir -p /tmp/vm /tmp/screenshots /tmp/audit_logs
 
-          # Create valid UEFI autounattend.xml with exact Microsoft XML namespaces
-          cat << 'EOF' > /tmp/vm/autounattend.xml
-          <?xml version="1.0" encoding="utf-8"?>
-          <unattend xmlns="urn:schemas-microsoft-com:unattend">
-              <settings pass="windowsPE">
-                  <component name="Microsoft-Windows-International-Core-WinPE" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://microsoft.com" xmlns:xsi="http://w3.org">
-                      <SetupUILanguage>
-                          <UILanguage>en-US</UILanguage>
-                      </SetupUILanguage>
-                      <InputLocale>en-US</InputLocale>
-                      <SystemLocale>en-US</SystemLocale>
-                      <UILanguage>en-US</UILanguage>
-                      <UserLocale>en-US</UserLocale>
-                  </component>
-                  <component name="Microsoft-Windows-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://microsoft.com" xmlns:xsi="http://w3.org">
-                      <DiskConfiguration>
-                          <Disk wcm:action="add">
-                              <DiskID>0</DiskID>
-                              <WillWipeDisk>true</WillWipeDisk>
-                              <CreatePartitions>
-                                  <CreatePartition wcm:action="add">
-                                      <Order>1</Order>
-                                      <Type>EFI</Type>
-                                      <Size>100</Size>
-                                  </CreatePartition>
-                                  <CreatePartition wcm:action="add">
-                                      <Order>2</Order>
-                                      <Type>MSR</Type>
-                                      <Size>16</Size>
-                                  </CreatePartition>
-                                  <CreatePartition wcm:action="add">
-                                      <Order>3</Order>
-                                      <Type>Primary</Type>
-                                      <Extend>true</Extend>
-                                  </CreatePartition>
-                              </CreatePartitions>
-                              <ModifyPartitions>
-                                  <ModifyPartition wcm:action="add">
-                                      <Order>1</Order>
-                                      <PartitionID>1</PartitionID>
-                                      <Label>System</Label>
-                                      <Format>FAT32</Format>
-                                  </ModifyPartition>
-                                  <ModifyPartition wcm:action="add">
-                                      <Order>2</Order>
-                                      <PartitionID>3</PartitionID>
-                                      <Label>Windows</Label>
-                                      <Format>NTFS</Format>
-                                      <Letter>C</Letter>
-                                  </ModifyPartition>
-                              </ModifyPartitions>
-                          </Disk>
-                      </DiskConfiguration>
-                      <ImageInstall>
-                          <OSImage>
-                              <InstallFrom>
-                                  <MetaData wcm:action="add">
-                                      <Key>/IMAGE/INDEX</Key>
-                                      <Value>1</Value>
-                                  </MetaData>
-                              </InstallFrom>
-                              <InstallTo>
-                                  <DiskID>0</DiskID>
-                                  <PartitionID>3</PartitionID>
-                              </InstallTo>
-                          </OSImage>
-                      </ImageInstall>
-                      <UserData>
-                          <AcceptEula>true</AcceptEula>
-                          <FullName>TestUser</FullName>
-                          <Organization>TestLab</Organization>
-                      </UserData>
-                  </component>
-              </settings>
-              <settings pass="oobeSystem">
-                  <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS" xmlns:wcm="http://microsoft.com" xmlns:xsi="http://w3.org">
-                      <OOBE>
-                          <HideEULAPage>true</HideEULAPage>
-                          <HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
-                          <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
-                          <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
-                          <ProtectYourPC>3</ProtectYourPC>
-                      </OOBE>
-                      <UserAccounts>
-                          <LocalAccounts>
-                              <LocalAccount wcm:action="add">
-                                  <Password>
-                                      <Value></Value>
-                                      <PlainText>true</PlainText>
-                                  </Password>
-                                  <DisplayName>TestUser</DisplayName>
-                                  <Group>Administrators</Group>
-                                  <Name>TestUser</Name>
-                              </LocalAccount>
-                          </LocalAccounts>
-                      </UserAccounts>
-                      <AutoLogon>
-                          <Password>
-                              <Value></Value>
-                              <PlainText>true</PlainText>
-                          </Password>
-                          <Enabled>true</Enabled>
-                          <LogonCount>1</LogonCount>
-                          <Username>TestUser</Username>
-                      </AutoLogon>
-                  </component>
-              </settings>
-          </unattend>
-          EOF
+          # Merge repository's real scripts/autounattend.xml with automated partitioning, TestUser AutoLogon & A:\audit.ps1 hook
+          python3 - << 'PYEOF'
+          import xml.etree.ElementTree as ET
 
-          # Pack autounattend.xml onto a 1.44MB FAT12 virtual floppy (A:\ takes priority over ISO CD-ROM)
+          ns_unattend = "urn:schemas-microsoft-com:unattend"
+          ns_wcm = "http://microsoft.com"
+          ET.register_namespace("", ns_unattend)
+          ET.register_namespace("wcm", ns_wcm)
+
+          tree = ET.parse("scripts/autounattend.xml")
+          root = tree.getroot()
+
+          def q(tag): return f"{{{ns_unattend}}}{tag}"
+
+          # 1. Inject UEFI DiskConfiguration, ImageInstall & UserData into windowsPE -> Microsoft-Windows-Setup
+          winpe = root.find(f"./{q('settings')}[@pass='windowsPE']")
+          setup_comp = winpe.find(f"./{q('component')}[@name='Microsoft-Windows-Setup']")
+
+          for tag in ["DiskConfiguration", "ImageInstall", "UserData"]:
+              existing = setup_comp.find(q(tag))
+              if existing is not None:
+                  setup_comp.remove(existing)
+
+          disk_xml = ET.fromstring(f"""
+          <DiskConfiguration xmlns="{ns_unattend}" xmlns:wcm="{ns_wcm}">
+              <Disk wcm:action="add">
+                  <DiskID>0</DiskID>
+                  <WillWipeDisk>true</WillWipeDisk>
+                  <CreatePartitions>
+                      <CreatePartition wcm:action="add"><Order>1</Order><Type>EFI</Type><Size>100</Size></CreatePartition>
+                      <CreatePartition wcm:action="add"><Order>2</Order><Type>MSR</Type><Size>16</Size></CreatePartition>
+                      <CreatePartition wcm:action="add"><Order>3</Order><Type>Primary</Type><Extend>true</Extend></CreatePartition>
+                  </CreatePartitions>
+                  <ModifyPartitions>
+                      <ModifyPartition wcm:action="add"><Order>1</Order><PartitionID>1</PartitionID><Label>System</Label><Format>FAT32</Format></ModifyPartition>
+                      <ModifyPartition wcm:action="add"><Order>2</Order><PartitionID>3</PartitionID><Label>Windows</Label><Format>NTFS</Format><Letter>C</Letter></ModifyPartition>
+                  </ModifyPartitions>
+              </Disk>
+          </DiskConfiguration>""")
+
+          img_xml = ET.fromstring(f"""
+          <ImageInstall xmlns="{ns_unattend}" xmlns:wcm="{ns_wcm}">
+              <OSImage>
+                  <InstallFrom><MetaData wcm:action="add"><Key>/IMAGE/INDEX</Key><Value>1</Value></MetaData></InstallFrom>
+                  <InstallTo><DiskID>0</DiskID><PartitionID>3</PartitionID></InstallTo>
+              </OSImage>
+          </ImageInstall>""")
+
+          udata_xml = ET.fromstring(f"""
+          <UserData xmlns="{ns_unattend}">
+              <AcceptEula>true</AcceptEula>
+              <FullName>TestUser</FullName>
+              <Organization>TestLab</Organization>
+          </UserData>""")
+
+          setup_comp.append(disk_xml)
+          setup_comp.append(img_xml)
+          setup_comp.append(udata_xml)
+
+          # 2. Inject LocalAccount (TestUser), AutoLogon & Order 2 Audit FirstLogonCommand into oobeSystem
+          oobe = root.find(f"./{q('settings')}[@pass='oobeSystem']")
+          shell_comp = oobe.find(f"./{q('component')}[@name='Microsoft-Windows-Shell-Setup']")
+
+          for tag in ["UserAccounts", "AutoLogon"]:
+              existing = shell_comp.find(q(tag))
+              if existing is not None:
+                  shell_comp.remove(existing)
+
+          users_xml = ET.fromstring(f"""
+          <UserAccounts xmlns="{ns_unattend}" xmlns:wcm="{ns_wcm}">
+              <LocalAccounts>
+                  <LocalAccount wcm:action="add">
+                      <Password><Value></Value><PlainText>true</PlainText></Password>
+                      <DisplayName>TestUser</DisplayName>
+                      <Group>Administrators</Group>
+                      <Name>TestUser</Name>
+                  </LocalAccount>
+              </LocalAccounts>
+          </UserAccounts>""")
+
+          autologon_xml = ET.fromstring(f"""
+          <AutoLogon xmlns="{ns_unattend}">
+              <Password><Value></Value><PlainText>true</PlainText></Password>
+              <Enabled>true</Enabled>
+              <LogonCount>1</LogonCount>
+              <Username>TestUser</Username>
+          </AutoLogon>""")
+
+          shell_comp.append(users_xml)
+          shell_comp.append(autologon_xml)
+
+          fl_cmds = shell_comp.find(q("FirstLogonCommands"))
+          audit_cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"if (Test-Path 'A:\\audit.ps1') { & 'A:\\audit.ps1' }\""
+
+          sync_cmd = ET.fromstring(f"""
+          <SynchronousCommand xmlns="{ns_unattend}" xmlns:wcm="{ns_wcm}" wcm:action="add">
+              <Order>2</Order>
+              <CommandLine>{audit_cmd}</CommandLine>
+          </SynchronousCommand>""")
+          fl_cmds.append(sync_cmd)
+
+          tree.write("/tmp/vm/autounattend.xml", encoding="utf-8", xml_declaration=True)
+          print("Successfully patched scripts/autounattend.xml for automated KVM test.")
+          PYEOF
+
+          # Pack patched autounattend.xml + audit.ps1 onto 1.44MB FAT12 virtual floppy (A:\)
           mkfs.fat -C /tmp/vm/answer.img 1440 >/dev/null
           mcopy -i /tmp/vm/answer.img /tmp/vm/autounattend.xml ::autounattend.xml
+          mcopy -i /tmp/vm/answer.img scripts/audit.ps1 ::audit.ps1
 
-          # Locate OVMF UEFI firmware files reliably on Ubuntu runner
           if [ -f /usr/share/OVMF/OVMF_CODE_4M.fd ]; then
             OVMF_CODE="/usr/share/OVMF/OVMF_CODE_4M.fd"
             OVMF_VARS="/usr/share/OVMF/OVMF_VARS_4M.fd"
@@ -207,8 +215,7 @@ jobs:
           fi
 
           qemu-img create -f qcow2 /tmp/vm/disk.qcow2 32G
-          cp "$OVMF_VARS" /tmp/vm/OVMF_VARS.fd
-
+          cp "\$OVMF_VARS" /tmp/vm/OVMF_VARS.fd
           sudo chmod 666 /dev/kvm || true
 
           qemu-system-x86_64 \
@@ -217,10 +224,10 @@ jobs:
             -cpu host \
             -smp 4 \
             -m 6144 \
-            -drive if=pflash,format=raw,readonly=on,file="$OVMF_CODE" \
+            -drive if=pflash,format=raw,readonly=on,file="\$OVMF_CODE" \
             -drive if=pflash,format=raw,file=/tmp/vm/OVMF_VARS.fd \
             -drive file=/tmp/vm/disk.qcow2,format=qcow2,if=ide,index=0,media=disk \
-            -drive file="$ISO_FILE",if=ide,index=2,media=cdrom,readonly=on \
+            -drive file="\$ISO_FILE",if=ide,index=2,media=cdrom,readonly=on \
             -drive file=/tmp/vm/answer.img,format=raw,if=floppy \
             -boot order=dc \
             -vga std \
@@ -232,58 +239,95 @@ jobs:
             -monitor unix:/tmp/vm/qemu-monitor.sock,server,nowait \
             -daemonize
 
-          for i in $(seq 1 15); do
+          for i in \$(seq 1 15); do
             [ -S /tmp/vm/qemu-monitor.sock ] && break
             sleep 1
           done
 
           send_key() {
-            echo "sendkey $1" | socat - UNIX-CONNECT:/tmp/vm/qemu-monitor.sock >/dev/null || true
+            echo "sendkey \$1" | socat - UNIX-CONNECT:/tmp/vm/qemu-monitor.sock >/dev/null || true
           }
 
           capture_screen() {
-            local label="$1"
-            local ppm="/tmp/screenshots/${label}.ppm"
-            local png="/tmp/screenshots/${label}.png"
-            echo "screendump $ppm" | socat - UNIX-CONNECT:/tmp/vm/qemu-monitor.sock >/dev/null
+            local label="\$1"
+            local ppm="/tmp/screenshots/\${label}.ppm"
+            local png="/tmp/screenshots/\${label}.png"
+            echo "screendump \$ppm" | socat - UNIX-CONNECT:/tmp/vm/qemu-monitor.sock >/dev/null
             sleep 2
-            if [ -f "$ppm" ]; then
-              convert "$ppm" "$png"
-              rm -f "$ppm"
-              echo "Captured $png"
+            if [ -f "\$ppm" ]; then
+              convert "ppm" "png"
+              rm -f "\$ppm"
+              echo "Captured \$png"
             fi
           }
 
-          # Bypass UEFI "Press any key to boot from CD or DVD..."
           echo "Sending boot prompt keypresses..."
-          for i in $(seq 1 10); do
+          for i in \$(seq 1 10); do
             send_key "spc"
             sleep 2
           done
 
           capture_screen "01_setup_boot"
 
-          # Wait for unattended setup + AutoLogon desktop preparation while capturing progress every 3 minutes
-          WAIT_MINS="${{ inputs.install_wait_minutes }}"
-          STEPS=$((WAIT_MINS / 3))
-          for s in $(seq 1 "$STEPS"); do
+          WAIT_MINS="\${{ inputs.install_wait_minutes }}"
+          STEPS=\$((WAIT_MINS / 3))
+          for s in (seq 1 "STEPS"); do
             sleep 180
-            ELAPSED=$((s * 3))
-            capture_screen "02_progress_${ELAPSED}m"
+            ELAPSED=\$((s * 3))
+            capture_screen "02_progress_\${ELAPSED}m"
           done
 
-          # Nudge display in case screen dimmed and capture final desktop
           send_key "ctrl"
           sleep 3
           capture_screen "03_final_desktop"
 
-          # Shut down VM cleanly
+          # Shut down VM cleanly so NTFS flushes AuditReport.txt and logs to disk
+          echo "system_powerdown" | socat - UNIX-CONNECT:/tmp/vm/qemu-monitor.sock >/dev/null || true
+          sleep 15
           echo "quit" | socat - UNIX-CONNECT:/tmp/vm/qemu-monitor.sock >/dev/null || true
+          sleep 3
 
-      - name: Upload VM Screenshots Artifact
+      - name: Extract Setup Logs & Post-Install Audit Report from VM Disk
+        if: always()
+        run: |
+          set -euo pipefail
+          sudo modprobe nbd max_part=8
+          sudo qemu-nbd --connect=/dev/nbd0 /tmp/vm/disk.qcow2
+          sleep 2
+
+          mkdir -p /tmp/vm_mnt /tmp/audit_logs
+          if sudo mount -t ntfs-3g -o ro /dev/nbd0p3 /tmp/vm_mnt; then
+            for log in Specialize.log DefaultUser.log FirstLogon.log AuditReport.txt; do
+              if [ -f "/tmp/vm_mnt/Windows/Setup/Scripts/\$log" ]; then
+                sudo cp "/tmp/vm_mnt/Windows/Setup/Scripts/\(log" "/tmp/audit_logs/\)log"
+              fi
+            done
+            if [ -f "/tmp/vm_mnt/Users/TestUser/AppData/Local/Temp/UserOnce.log" ]; then
+              sudo cp "/tmp/vm_mnt/Users/TestUser/AppData/Local/Temp/UserOnce.log" "/tmp/audit_logs/UserOnce.log"
+            fi
+            sudo umount /tmp/vm_mnt
+          else
+            echo "::warning::Could not mount /dev/nbd0p3 (Windows partition may not have completed formatting)."
+          fi
+
+          sudo qemu-nbd --disconnect /dev/nbd0 >/dev/null || true
+
+          if [ -f /tmp/audit_logs/AuditReport.txt ]; then
+            echo "### Post-Install VM Audit Report" >> "\$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "\$GITHUB_STEP_SUMMARY"
+            cat /tmp/audit_logs/AuditReport.txt >> "\$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            cat /tmp/audit_logs/AuditReport.txt
+          else
+            echo "::warning::AuditReport.txt was not generated (VM may need a longer install_wait_minutes)."
+          fi
+
+      - name: Upload VM Screenshots & Audit Logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: vm-boot-screenshots
-          path: /tmp/screenshots/*.png
+          name: vm-test-results
+          path: |
+            /tmp/screenshots/*.png
+            /tmp/audit_logs/*
           retention-days: 7
