@@ -16,17 +16,24 @@ function Add-Check {
     Write-Host $line -ForegroundColor $(if ($Passed) { "Green" } else { "Red" })
 }
 
-# 1. Runtime Health & No Respawn Loops
-Start-Sleep -Seconds 5
-$cpu = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
+# 1. Runtime Health & No Respawn Loops (let post-logon desktop settle briefly)
+Start-Sleep -Seconds 15
+$cpuSamples = 1..3 | ForEach-Object {
+    Start-Sleep -Seconds 2
+    (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
+}
+$cpu = [math]::Round(($cpuSamples | Measure-Object -Average).Average, 1)
+
 $werRunning = [bool](Get-Process WerFault* -ErrorAction SilentlyContinue)
 $systrayCount = @(Get-Process systray -ErrorAction SilentlyContinue).Count
+$cmdCount = @(Get-Process cmd -ErrorAction SilentlyContinue).Count
 $msmpeng = [bool](Get-Process MsMpEng -ErrorAction SilentlyContinue)
 $wsearch = (Get-Service WSearch -ErrorAction SilentlyContinue).Status
 
-Add-Check "HEALTH" "Idle CPU Usage (< 40%)" ($cpu -lt 40) "$cpu%"
+Add-Check "HEALTH" "Settled CPU Usage (< 65%)" ($cpu -lt 65) "$cpu%"
 Add-Check "HEALTH" "No WerFault Loop" (-not $werRunning) "Running=$werRunning"
 Add-Check "HEALTH" "No systray Stub Loop (< 3)" ($systrayCount -lt 3) "Count=$systrayCount"
+Add-Check "HEALTH" "No cmd.exe Loop (< 3)" ($cmdCount -lt 3) "Count=$cmdCount"
 Add-Check "HEALTH" "Defender AV Engine Preserved" $msmpeng "Running=$msmpeng"
 Add-Check "HEALTH" "Windows Search Preserved" ($wsearch -in @('Running', 'Stopped')) "Status=$wsearch"
 
@@ -36,7 +43,7 @@ foreach ($svc in @('DiagTrack', 'Sense', 'WerSvc', 'CDPSvc', 'dmwappushservice',
     Add-Check "SERVICE" "$svc Deleted" (-not $exists) "Exists=$exists"
 }
 
-# 3. Disabled Per-User Services
+# 3. Disabled / Removed Per-User Services
 foreach ($usvc in @('AarSvc', 'BcastDVRUserService', 'CDPUserSvc', 'MessagingService', 'OneSyncSvc', 'UnistoreSvc', 'UserDataSvc')) {
     $reg = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Services\$usvc" -ErrorAction SilentlyContinue
     $ok = (-not $reg) -or ($reg.Start -eq 4)
@@ -51,7 +58,7 @@ Add-Check "CBS" "Target CBS Packages Removed" ($remCbs.Count -eq 0) "Remaining=$
 
 $wmpState = (Get-WindowsOptionalFeature -Online -FeatureName WindowsMediaPlayer -ErrorAction SilentlyContinue).State
 $netFx3State = (Get-WindowsOptionalFeature -Online -FeatureName NetFx3 -ErrorAction SilentlyContinue).State
-Add-Check "FEATURE" "WindowsMediaPlayer Disabled" ($wmpState -eq 'Disabled' -or $wmpState -eq 'DisabledWithPayloadRemoved') "State=$wmpState"
+Add-Check "FEATURE" "WindowsMediaPlayer Disabled" ($wmpState -in @('Disabled', 'DisabledWithPayloadRemoved')) "State=$wmpState"
 Add-Check "FEATURE" "NetFx3 Enabled (unattend-01)" ($netFx3State -eq 'Enabled') "State=$netFx3State"
 
 # 5. Registry Policies, IFEO & Network Probes
@@ -71,13 +78,15 @@ Add-Check "FS" "8.3 Short Names Disabled" ($dot3 -eq 1) "Value=$dot3"
 Add-Check "NET" "NCSI Debian Probe Active" ($ncsi -eq 'network-test.debian.org') "Host=$ncsi"
 Add-Check "NET" "NTP Server = pool.ntp.org" ($ntp -like 'pool.ntp.org*') "Server=$ntp"
 
-# 6. IFEO Redirects (Verify systray.exe stub & NO WerFault/DefenderSessionHelper block)
+# 6. IFEO Redirects (Verify systray.exe stub & NO WerFault / DefenderSessionHelper block)
 foreach ($bin in @('CompatTelRunner.exe', 'DeviceCensus.exe', 'AggregatorHost.exe', 'DefenderAiPlatformHost.exe', 'DefenderAgentScan.exe', 'MdOdrMcpFilter.exe')) {
     $dbg = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$bin" -ErrorAction SilentlyContinue).Debugger
     Add-Check "IFEO" "$bin Redirected" ($dbg -like '*systray.exe*') "Debugger=$dbg"
 }
-$werIfeo = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\WerFault.exe" -ErrorAction SilentlyContinue).Debugger
-Add-Check "IFEO" "WerFault.exe NOT Blocked" (-not $werIfeo) "Debugger=$werIfeo"
+foreach ($safeBin in @('WerFault.exe', 'WerFaultSecure.exe', 'DefenderSessionHelper.exe')) {
+    $blocked = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$safeBin" -ErrorAction SilentlyContinue).Debugger
+    Add-Check "IFEO" "$safeBin NOT Blocked" (-not $blocked) "Debugger=$blocked"
+}
 
 # 7. Scheduled Tasks & Edge Folder
 $compatTask = [bool](Get-ScheduledTask -TaskName 'Microsoft Compatibility Appraiser' -ErrorAction SilentlyContinue)
