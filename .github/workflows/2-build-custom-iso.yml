@@ -48,9 +48,9 @@ jobs:
           Add-MpPreference -ExclusionPath "D:\out" -ErrorAction SilentlyContinue
 
           $scriptsDir = Join-Path $env:GITHUB_WORKSPACE "scripts"
-          $required = @("oscdimg.exe", "autounattend.xml")
+          $required = @("oscdimg.exe")
           if ("${{ inputs.run_debloat }}" -eq "true") {
-            $required += @("disable_telemetry.cmd", "Elevate_as_TI.ps1")
+            $required += @("autounattend.xml", "disable_telemetry.cmd", "Elevate_as_TI.ps1")
           }
           foreach ($file in $required) {
             $full = Join-Path $scriptsDir $file
@@ -166,12 +166,15 @@ jobs:
           # Remove working WIM to free runner disk space before oscdimg
           Remove-Item -Path $modWim -Force
 
-          # 3. Copy autounattend.xml and build bootable ISO via cmd.exe to preserve exact quoting
-          Copy-Item -Path (Join-Path $scriptsDir "autounattend.xml") -Destination (Join-Path $skelDir "autounattend.xml") -Force
+          # 3. Copy autounattend.xml (only when debloat is enabled) and build bootable ISO
+          if ($debloated -eq "true") {
+            Copy-Item -Path (Join-Path $scriptsDir "autounattend.xml") -Destination (Join-Path $skelDir "autounattend.xml") -Force
+          }
 
           $oscdimg  = Join-Path $scriptsDir "oscdimg.exe"
           $etfsboot = Join-Path $skelDir "boot\etfsboot.com"
           $efisys   = Join-Path $skelDir "efi\microsoft\boot\efisys.bin"
+
 
           Write-Host "Building bootable ISO with oscdimg.exe..."
           $cmdLine = "`"`"$oscdimg`" -m -o -u2 -udfver102 -l`"CCCOMA_X64FRE_EN-US_DV9`" -bootdata:2#p0,e,b`"$etfsboot`"#pEF,e,b`"$efisys`" `"$skelDir`" `"$outIso`"`""
