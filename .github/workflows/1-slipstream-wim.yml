@@ -169,7 +169,20 @@ jobs:
               }
             }
 
-            # 2. Install OS LCU CAB(s) with automatic retry
+            # 2. Install Optional .NET Security Update BEFORE OS LCU (if toggle enabled)
+            if ($env:DOTNET_PATH -and (Test-Path $env:DOTNET_PATH)) {
+              Write-Host "Installing .NET Security Update: $(Split-Path -Leaf $env:DOTNET_PATH)..."
+              dism.exe /English /Image:"D:\work\mount" /Add-Package /PackagePath:"$env:DOTNET_PATH"
+              if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
+                Write-Warning "DISM returned exit code $LASTEXITCODE for .NET update. Retrying..."
+                dism.exe /English /Image:"D:\work\mount" /Add-Package /PackagePath:"$env:DOTNET_PATH"
+                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
+                  throw "DISM .NET Add-Package failed after retry with exit code $LASTEXITCODE."
+                }
+              }
+            }
+
+            # 3. Install OS LCU CAB(s) last so shared assemblies keep the newest OS revision
             $targets = if ($lcuCabs.Count -gt 0) { $lcuCabs } else { @(Get-Item "$env:LCU_PATH") }
             foreach ($pkg in $targets) {
               Write-Host "Installing OS LCU package: $($pkg.Name)..."
@@ -183,20 +196,7 @@ jobs:
               }
             }
 
-            # 3. Install Optional .NET Security Update (if toggle enabled)
-            if ($env:DOTNET_PATH -and (Test-Path $env:DOTNET_PATH)) {
-              Write-Host "Installing .NET Security Update: $(Split-Path -Leaf $env:DOTNET_PATH)..."
-              dism.exe /English /Image:"D:\work\mount" /Add-Package /PackagePath:"$env:DOTNET_PATH"
-              if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
-                Write-Warning "DISM returned exit code $LASTEXITCODE for .NET update. Retrying..."
-                dism.exe /English /Image:"D:\work\mount" /Add-Package /PackagePath:"$env:DOTNET_PATH"
-                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 3010) {
-                  throw "DISM .NET Add-Package failed after retry with exit code $LASTEXITCODE."
-                }
-              }
-            }
-
-            # 4. Cleanup & ResetBase (runs after both OS LCU and .NET CU are integrated)
+            # 4. Cleanup & ResetBase (runs after both .NET CU and OS LCU are integrated)
             Write-Host "Running /StartComponentCleanup /ResetBase..."
             dism.exe /English /Image:"D:\work\mount" /Cleanup-Image /StartComponentCleanup /ResetBase
             if ($LASTEXITCODE -ne 0) { throw "DISM ResetBase failed." }
