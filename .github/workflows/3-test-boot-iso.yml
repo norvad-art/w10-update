@@ -99,9 +99,10 @@ jobs:
           # Merge repository's real scripts/autounattend.xml with automated partitioning, TestUser AutoLogon & A:\audit.ps1 hook
           python3 - << 'PYEOF'
           import xml.etree.ElementTree as ET
+          from xml.sax.saxutils import escape
 
           ns_unattend = "urn:schemas-microsoft-com:unattend"
-          ns_wcm = "http://microsoft.com"
+          ns_wcm = "http://schemas.microsoft.com/WMIConfig/2002/State"
           ET.register_namespace("", ns_unattend)
           ET.register_namespace("wcm", ns_wcm)
 
@@ -159,7 +160,7 @@ jobs:
           setup_comp.append(img_xml)
           setup_comp.append(udata_xml)
 
-          # 2. Inject LocalAccount (TestUser), AutoLogon & Order 2 Audit FirstLogonCommand into oobeSystem
+          # 2. Inject LocalAccount (TestUser), AutoLogon & Audit FirstLogonCommand into oobeSystem
           oobe = root.find(f"./{q('settings')}[@pass='oobeSystem']")
           if oobe is None:
               raise RuntimeError("Missing <settings pass='oobeSystem'> in scripts/autounattend.xml")
@@ -199,17 +200,25 @@ jobs:
           if fl_cmds is None:
               fl_cmds = ET.SubElement(shell_comp, q("FirstLogonCommands"))
 
+          # Determine next available <Order> dynamically so we never collide with existing Order 2 commands
+          existing_orders = []
+          for cmd in fl_cmds.findall(q("SynchronousCommand")):
+              order_el = cmd.find(q("Order"))
+              if order_el is not None and order_el.text and order_el.text.strip().isdigit():
+                  existing_orders.append(int(order_el.text.strip()))
+          next_order = max(existing_orders, default=1) + 1
+
           audit_cmd = "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"if (Test-Path 'A:\\audit.ps1') { & 'A:\\audit.ps1' }\""
 
           sync_cmd = ET.fromstring(f"""
           <SynchronousCommand xmlns="{ns_unattend}" xmlns:wcm="{ns_wcm}" wcm:action="add">
-              <Order>2</Order>
-              <CommandLine>{audit_cmd}</CommandLine>
+              <Order>{next_order}</Order>
+              <CommandLine>{escape(audit_cmd)}</CommandLine>
           </SynchronousCommand>""")
           fl_cmds.append(sync_cmd)
 
           tree.write("/tmp/vm/autounattend.xml", encoding="utf-8", xml_declaration=True)
-          print("Successfully patched scripts/autounattend.xml for automated KVM test.")
+          print(f"Successfully patched scripts/autounattend.xml (injected audit.ps1 at Order {next_order}).")
           PYEOF
 
           # Pack patched autounattend.xml + audit.ps1 onto 1.44MB FAT12 virtual floppy (A:\)
